@@ -156,3 +156,11 @@ def test_kalenderbalken_aufenthalte_frei_und_fehlt() -> None:
     assert (frei.von, frei.bis, frei.art, frei.text) == (0, 6, Wochenstatus.FREI, "Urlaub")
     (fehlt,) = balken[date(2026, 11, 30)]
     assert (fehlt.von, fehlt.bis, fehlt.art) == (0, 6, Wochenstatus.FEHLT)
+
+
+def test_planung_ab_einem_anderen_monat() -> None:
+    wochen = planung([], {}, beginn=None, heute=date(2026, 12, 14), monate=1, ab=date(2027, 3, 1))
+    assert wochen[0].montag == date(2027, 3, 1) and wochen[-1].montag == date(
+        2027, 3, 22
+    )  # 29.03.: Do im April
+    assert {w.monat for w in wochen} == {date(2027, 3, 1)}

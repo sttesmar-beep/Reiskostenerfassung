@@ -138,3 +138,7 @@ progress { width: 100%; height: 1rem; }
 .schritte li.aktiv { color: inherit; font-weight: 600; }
 .schritte li.fehler { color: #c62828; font-weight: 600; }
 pre.protokoll { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75rem; background: var(--flaeche); padding: 0.5rem; max-height: 20rem; overflow-y: auto; }
+.blaettern { display: flex; gap: 0.4rem; margin: 0.4rem 0 0.8rem; }
+.blaettern .knopf { flex: 1; text-align: center; }
+.knopf.aus { opacity: 0.4; cursor: default; }
+h2.zeitraum { margin-bottom: 0.2rem; }

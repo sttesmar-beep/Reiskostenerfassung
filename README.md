@@ -59,6 +59,7 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 4. **Planung**: die nächsten 3/6/12 Monate als Kalender oder Liste – je Woche gebucht, ohne Preis, frei (Urlaub)
    oder fehlt.
    Fehlende Woche direkt anlegen (Tage und Zeiten wie zuletzt) oder als „Frei“ mit Grund markieren, auch im Voraus.
+   Blättern mit „‹ früher“ / „später ›“ (um den gewählten Zeitraum) oder auf dem Handy durch Wischen.
 5. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 6. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
 7. **System**: laufende Version, „Update verfügbar“ mit Änderungen, Update starten (Passwort) mit Fortschritt

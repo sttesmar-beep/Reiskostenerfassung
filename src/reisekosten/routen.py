@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -33,6 +34,7 @@ from reisekosten.berechnung import (
     berechne,
     dhf_verpflegungsende,
     kostenuebersicht,
+    plus_monate,
     vergleiche_bahncard,
     werte_jahr_aus,
     wochenkosten,
@@ -245,6 +247,20 @@ async def woche_zuruecknehmen(request: Request, db: Db, montag: str) -> Response
 
 
 PLANUNG_MONATE = (3, 6, 12)
+PLANUNG_VORAUS_MONATE = 36
+_MONAT = re.compile(r"(\d{4})-(\d{2})")
+
+
+def _monat(wert: str) -> date:
+    """„2027-06“ → 01.06.2027; sonst Ungueltig."""
+    treffer = _MONAT.fullmatch(wert)
+    if not treffer or not 1 <= int(treffer.group(2)) <= 12 or not 2000 <= int(treffer.group(1)) <= 2100:
+        raise Ungueltig("Monat bitte als JJJJ-MM angeben.")
+    return date(int(treffer.group(1)), int(treffer.group(2)), 1)
+
+
+def _planung_url(ansicht: str, monate: int, ab: date | None) -> str:
+    return f"/planung?ansicht={ansicht}&monate={monate}" + (f"&ab={ab:%Y-%m}" if ab else "")
 
 
 def _rueckweg(form: FormData, mo: date) -> str:
@@ -252,19 +268,36 @@ def _rueckweg(form: FormData, mo: date) -> str:
     if _feld(form, "zurueck") == "planung":
         monate = _feld(form, "monate")
         anzahl = int(monate) if monate.isdigit() and int(monate) in PLANUNG_MONATE else 6
-        return f"/planung?ansicht=liste&monate={anzahl}#w-{mo.isoformat()}"
+        try:
+            ab: date | None = _monat(_feld(form, "ab"))
+        except Ungueltig:
+            ab = None
+        return f"{_planung_url('liste', anzahl, ab)}#w-{mo.isoformat()}"
     return f"/?jahr={mo.isocalendar().year}#pruefung"
 
 
 @router.get("/planung")
-def planung_seite(request: Request, db: Db, monate: int = 6, ansicht: str = "kalender") -> HTMLResponse:
-    """Kommende Wochen: gebucht, ohne Preis, frei (Urlaub) oder fehlt – als Kalender oder Liste."""
+def planung_seite(
+    request: Request, db: Db, monate: int = 6, ansicht: str = "kalender", ab: str | None = None
+) -> HTMLResponse:
+    """Wochen von `monate` Monaten ab `ab` (JJJJ-MM, Standard: laufender Monat): gebucht, ohne Preis,
+    frei (Urlaub) oder fehlt – als Kalender oder Liste; blättern um den gewählten Zeitraum."""
     if monate not in PLANUNG_MONATE or ansicht not in ("kalender", "liste"):
         return _nicht_gefunden(request)
     heute = _heute(request)
-    wochen = pruefungen.planung(
-        liste_aufenthalte(db), bestaetigte_wochen(db), lade_grunddaten(db).dhf_beginn, heute, monate
-    )
+    dieser_monat = heute.replace(day=1)
+    try:
+        start = _monat(ab) if ab is not None else dieser_monat
+    except Ungueltig as fehler:
+        return _seite(request, "fehler.html", "Planung", 400, meldung=str(fehler))
+    beginn = lade_grunddaten(db).dhf_beginn
+    fruehestens = beginn.replace(day=1) if beginn else date(2000, 1, 1)
+    spaetestens = plus_monate(dieser_monat, PLANUNG_VORAUS_MONATE - monate)
+    start = max(fruehestens, min(start, spaetestens))
+    wochen = pruefungen.planung(liste_aufenthalte(db), bestaetigte_wochen(db), beginn, heute, monate, start)
+    eigenes_ab = None if start == dieser_monat else start
+    frueher = max(plus_monate(start, -monate), fruehestens) if start > fruehestens else None
+    spaeter = min(plus_monate(start, monate), spaetestens) if start < spaetestens else None
     je_monat: dict[date, list[pruefungen.Planwoche]] = {}
     for w in wochen:
         je_monat.setdefault(w.monat, []).append(w)
@@ -280,6 +313,12 @@ def planung_seite(request: Request, db: Db, monate: int = 6, ansicht: str = "kal
         diese_woche=pruefungen.montag(heute),
         heute=heute,
         ansicht=ansicht,
+        ab=eigenes_ab,
+        zeitraum=(start, plus_monate(start, monate - 1)),
+        url=lambda ansicht_, monate_, ab_=eigenes_ab: pfad(request, _planung_url(ansicht_, monate_, ab_)),
+        frueher=frueher and pfad(request, _planung_url(ansicht, monate, frueher)),
+        spaeter=spaeter and pfad(request, _planung_url(ansicht, monate, spaeter)),
+        heute_url=pfad(request, _planung_url(ansicht, monate, None)),
         balken={w.montag: pruefungen.kalenderbalken(w, heute) for w in wochen},
         kosten={a.id: wochenkosten(a, heute).summe for w in wochen for a in w.aufenthalte},
     )

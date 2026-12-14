@@ -564,3 +564,37 @@ def test_service_worker_version_folgt_den_statischen_dateien(
     nachher = c.get("/sw.js").text
     pwa.statisch_version.cache_clear()
     assert vorher != nachher
+
+
+def test_planung_blaettern(c: TestClient) -> None:
+    _grunddaten(c)  # Beginn 15.09.2026, Uhr 14.12.2026
+    text = c.get("/planung?monate=3&ab=2027-06").text
+    assert "Juni 2027" in text and "August 2027" in text and "Mai 2027" not in text
+    assert "Jun 2027 – Aug 2027" in text
+    assert 'href="/reisekosten/planung?ansicht=kalender&amp;monate=3&amp;ab=2027-03"' in text  # früher
+    assert 'href="/reisekosten/planung?ansicht=kalender&amp;monate=3&amp;ab=2027-09"' in text  # später
+    assert 'href="/reisekosten/planung?ansicht=kalender&amp;monate=3">Heute' in text
+    assert (
+        'data-frueher="/reisekosten/planung?ansicht=kalender&amp;monate=3&amp;ab=2027-03"' in text
+    )  # Wischen
+    assert "ansicht=liste&amp;monate=3&amp;ab=2027-06" in text  # Umschalten behält den Zeitraum
+
+    # Grenzen: nicht vor dem Beginn der doppelten Haushaltsführung, höchstens 3 Jahre voraus
+    frueh = c.get("/planung?monate=6&ab=2020-01").text
+    assert "September 2026" in frueh and "August 2026" not in frueh
+    assert 'aria-disabled="true">‹ früher' in frueh and 'data-frueher=""' in frueh
+    spaet = c.get("/planung?monate=3&ab=2035-01").text
+    assert "November 2029" in spaet and "Dezember 2029" not in spaet  # 36 Monate inkl. Dezember 2026
+
+    for falsch in ("2027-13", "abc", "2027-1", "2027-06-01"):
+        assert c.get(f"/planung?ab={falsch}").status_code == 400
+
+    antwort = c.post(
+        "/wochen/2027-06-07/bestaetigen",
+        data={"grund": "x", "zurueck": "planung", "monate": "3", "ab": "2027-06"},
+    )
+    assert (
+        antwort.headers["location"] == "/reisekosten/planung?ansicht=liste&monate=3&ab=2027-06#w-2027-06-07"
+    )
+    boese = c.post("/wochen/2027-06-14/bestaetigen", data={"zurueck": "planung", "ab": "//boese.example"})
+    assert boese.headers["location"] == "/reisekosten/planung?ansicht=liste&monate=6#w-2027-06-14"

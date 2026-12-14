@@ -1,19 +1,29 @@
 {% extends "basis.html" %}
+{%- macro blaettern() %}
+<nav class="blaettern kein-druck" aria-label="Blättern">
+  {%- if frueher %}<a class="knopf leise" href="{{ frueher }}" rel="prev">‹ früher</a>{% else %}<span class="knopf leise aus" aria-disabled="true">‹ früher</span>{% endif %}
+  <a class="knopf leise" href="{{ heute_url }}">Heute</a>
+  {%- if spaeter %}<a class="knopf leise" href="{{ spaeter }}" rel="next">später ›</a>{% else %}<span class="knopf leise aus" aria-disabled="true">später ›</span>{% endif %}
+</nav>
+{%- endmacro %}
 {% block inhalt %}
 <h1>Planung</h1>
-<p class="gedaempft">Kalenderwochen der nächsten Monate: wo schon gebucht ist, wo noch etwas fehlt und wo du frei hast.</p>
+<p class="gedaempft">Kalenderwochen: wo schon gebucht ist, wo noch etwas fehlt und wo du frei hast.</p>
 
 <nav class="zeile kein-druck" aria-label="Ansicht">
   {%- for a, text in [("kalender", "Kalender"), ("liste", "Liste")] %}
-  <a class="knopf{% if a != ansicht %} leise{% endif %}" href="{{ basis }}/planung?ansicht={{ a }}&amp;monate={{ monate }}"{% if a == ansicht %} aria-current="page"{% endif %}>{{ text }}</a>
+  <a class="knopf{% if a != ansicht %} leise{% endif %}" href="{{ url(a, monate) }}"{% if a == ansicht %} aria-current="page"{% endif %}>{{ text }}</a>
   {%- endfor %}
 </nav>
 <nav class="zeile kein-druck" aria-label="Zeitraum">
   {%- for m in auswahl %}
-  <a class="knopf{% if m != monate %} leise{% endif %}" href="{{ basis }}/planung?ansicht={{ ansicht }}&amp;monate={{ m }}"{% if m == monate %} aria-current="page"{% endif %}>{{ m }} Monate</a>
+  <a class="knopf{% if m != monate %} leise{% endif %}" href="{{ url(ansicht, m) }}"{% if m == monate %} aria-current="page"{% endif %}>{{ m }} Monate</a>
   {%- endfor %}
 </nav>
 
+<h2 class="zeitraum">{{ (zeitraum[0].month | monat)[:3] }} {{ zeitraum[0].year }} – {{ (zeitraum[1].month | monat)[:3] }} {{ zeitraum[1].year }}</h2>
+{{ blaettern() }}
+<div data-wischen data-frueher="{{ frueher or '' }}" data-spaeter="{{ spaeter or '' }}">
 <p class="planzahlen">
   <span class="status fehlt">❌ fehlt: {{ anzahl["fehlt"] }}</span>
   <span class="status ohne_preis">⚠️ ohne Preis: {{ anzahl["ohne_preis"] }}</span>
@@ -36,7 +46,7 @@
     {%- if b.aufenthalt %}
     <a class="balken {{ b.art }} von-{{ b.von }} bis-{{ b.bis }}" href="{{ basis }}/aufenthalte/{{ b.aufenthalt.id }}" title="{{ b.text }}">{{ b.text }}</a>
     {%- else %}
-    <a class="balken {{ b.art }} von-0 bis-6" href="{{ basis }}/planung?ansicht=liste&amp;monate={{ monate }}#w-{{ w.montag.isoformat() }}">{% if b.art == "fehlt" %}fehlt – anlegen oder frei{% else %}{{ b.text }}{% endif %}</a>
+    <a class="balken {{ b.art }} von-0 bis-6" href="{{ url("liste", monate) }}#w-{{ w.montag.isoformat() }}">{% if b.art == "fehlt" %}fehlt – anlegen oder frei{% else %}{{ b.text }}{% endif %}</a>
     {%- endif %}
     {%- endfor %}
   </div>
@@ -63,14 +73,14 @@
     {%- if w.status == "frei" %}
     <form method="post" action="{{ basis }}/wochen/{{ w.montag.isoformat() }}/zuruecknehmen" class="zeile">
       <span>{{ w.grund or "frei" }}</span>
-      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">
+      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">{% if ab %}<input type="hidden" name="ab" value="{{ ab.strftime("%Y-%m") }}">{% endif %}
       <button type="submit" class="leise">Zurücknehmen</button>
     </form>
     {%- elif w.status == "fehlt" %}
     <form method="post" action="{{ basis }}/wochen/{{ w.montag.isoformat() }}/bestaetigen" class="zeile">
       <a class="knopf" href="{{ basis }}/aufenthalte/neu?woche={{ w.montag.isoformat() }}">Woche anlegen</a>
       <input type="text" name="grund" maxlength="200" placeholder="oder: Urlaub …" aria-label="Grund für KW {{ w.montag.isocalendar().week }}">
-      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">
+      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">{% if ab %}<input type="hidden" name="ab" value="{{ ab.strftime("%Y-%m") }}">{% endif %}
       <button type="submit" class="leise">Frei</button>
     </form>
     {%- endif %}
@@ -79,4 +89,7 @@
 </ul>
 {% endfor %}
 {% endif %}
+</div>
+{{ blaettern() }}
+<p class="gedaempft nur-handy"><small>Tipp: nach links oder rechts wischen zum Blättern.</small></p>
 {% endblock %}

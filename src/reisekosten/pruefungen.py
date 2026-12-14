@@ -142,10 +142,11 @@ def planung(
     beginn: date | None,
     heute: date,
     monate: int,
+    ab: date | None = None,
 ) -> list[Planwoche]:
-    """Kalenderwochen des laufenden und der folgenden Monate (insgesamt `monate`) mit ihrem Status;
+    """Kalenderwochen von `monate` Monaten ab dem Monat `ab` (Standard: der laufende) mit ihrem Status;
     Wochen vor Beginn der doppelten Haushaltsführung fehlen."""
-    von = heute.replace(day=1)
+    von = (ab or heute).replace(day=1)
     bis = plus_monate(von, monate)
     sortiert = sorted(aufenthalte, key=lambda x: (x.anreise, x.id))
     mo = montag(von)

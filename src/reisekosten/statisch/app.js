@@ -60,3 +60,26 @@ if (fortschritt) {
   };
   if (aktiv(fortschritt.dataset.zustand)) window.setTimeout(frage, 2000);
 }
+
+// Blättern durch Wischen (Planung): nur deutlich waagerechte, zügige Bewegungen, nie in Eingabefeldern,
+// damit normales Scrollen und Tippen unberührt bleiben.
+const wischflaeche = document.querySelector("[data-wischen]");
+if (wischflaeche) {
+  let start = null;
+  wischflaeche.addEventListener("touchstart", (e) => {
+    const feld = e.target instanceof Element && e.target.closest("input, textarea, select, button");
+    const t = e.touches[0];
+    start = e.touches.length === 1 && !feld ? { x: t.clientX, y: t.clientY, zeit: Date.now() } : null;
+  }, { passive: true });
+  wischflaeche.addEventListener("touchend", (e) => {
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    const ziel = dx > 0 ? wischflaeche.dataset.frueher : wischflaeche.dataset.spaeter;
+    if (ziel && Date.now() - start.zeit < 800 && Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) {
+      window.location.assign(ziel);
+    }
+    start = null;
+  }, { passive: true });
+}
