@@ -3,6 +3,12 @@
 <h1>System</h1>
 <p>Laufende Version: <strong>{{ version or "unbekannt" }}</strong></p>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+{% if meldung %}<p class="hinweis" role="status">{{ meldung }}</p>{% endif %}
+{% if google_link %}
+<div class="hinweis" role="status"><p><strong>Weiter bei Google:</strong> Dort das Konto wählen und den Lesezugriff auf Gmail erlauben.
+  Danach leitet Google zurück zur App. Der Link gilt 10 Minuten und nur einmal.</p>
+  <p><a class="knopf" href="{{ google_link }}" rel="noreferrer">Weiter zu Google</a></p></div>
+{% endif %}
 
 {% if not eingerichtet %}
 <p class="hinweis">Updates aus der App sind auf diesem Server nicht eingerichtet. Einrichtung: <code>docs/betrieb.md</code>, Abschnitt „Update aus der App“.</p>
@@ -60,4 +66,116 @@
 {% endif %}
 </section>
 {% endif %}
+
+{% macro passwortfeld() -%}
+<label>Passwort <input type="password" name="passwort" autocomplete="current-password" required></label>
+{%- endmacro %}
+
+<section id="drive">
+<h2>Google Drive</h2>
+{% if not ablage %}<p class="hinweis">Keine Ablage für Schlüssel eingerichtet (<code>REISEKOSTEN_GEHEIM</code>) – Schlüssel lassen sich nur auf dem Server hinterlegen (docs/betrieb.md).</p>
+{% elif not ablage_beschreibbar %}<p class="hinweis">Die Ablage für Schlüssel ist nicht beschreibbar – auf dem Server einmalig <code>tools/einrichten.sh</code> ausführen (docs/betrieb.md).</p>{% endif %}
+<dl class="status">
+  <dt>Schlüssel</dt>
+  <dd>{% if drive.schluessel %}{% if drive.konto %}Dienstkonto <strong>{{ drive.konto }}</strong>{% if drive.schluessel_id %}, Schlüssel-ID {{ drive.schluessel_id }}{% endif %}{% endif %}
+    <small class="gedaempft">({% if drive.herkunft == "App" %}in der App hinterlegt{% else %}vom Server{% endif %}, Stand {{ drive.seit[:16] | replace("T", " ") }} UTC)</small>
+    {% if drive.fehler %}<br><span role="alert">{{ drive.fehler }}</span>{% endif %}
+    {% else %}<span class="gedaempft">keiner hinterlegt</span>{% endif %}</dd>
+  <dt>Ordner</dt>
+  <dd>{% if drive.ordner %}<a href="https://drive.google.com/drive/folders/{{ drive.ordner }}" rel="noreferrer" target="_blank">{{ drive.ordner }}</a>
+    <small class="gedaempft">({% if drive.ordner_herkunft == "App" %}in der App eingestellt{% else %}vom Server{% endif %})</small>
+    {% else %}<span class="gedaempft">keiner eingestellt</span>{% endif %}</dd>
+</dl>
+{% if drive.konto %}<p class="gedaempft"><small>Den Ordner in Drive mit {{ drive.konto }} als „Betrachter“ teilen. Die App liest nur, sie ändert in Drive nichts.</small></p>{% endif %}
+
+<form method="post" action="{{ basis }}/system/drive/testen" class="zeile">
+  <button type="submit" class="leise"{% if not (drive.schluessel and drive.ordner) %} disabled{% endif %}>Verbindung testen</button>
+</form>
+
+<form method="post" action="{{ basis }}/system/drive/ordner" class="zeile">
+  <label>Ordner (Link aus Drive oder ID) <input type="text" name="ordner" maxlength="500" value="{{ drive.ordner }}" placeholder="https://drive.google.com/drive/folders/…" required></label>
+  <button type="submit">Ordner speichern</button>
+</form>
+{% if drive.ordner_herkunft == "App" %}
+<form method="post" action="{{ basis }}/system/drive/ordner" class="zeile">
+  <input type="hidden" name="zuruecksetzen" value="1">
+  <button type="submit" class="leise">Auf Server-Einstellung zurücksetzen</button>
+</form>
+{% endif %}
+
+{% if ablage %}
+<details>
+  <summary>{% if drive.schluessel %}Schlüssel ersetzen oder entfernen{% else %}Schlüssel hochladen{% endif %}</summary>
+  <form method="post" action="{{ basis }}/system/drive/schluessel" enctype="multipart/form-data" class="zeile">
+    <label>Schlüsseldatei des Dienstkontos (JSON) <input type="file" name="datei" accept="application/json,.json" required></label>
+    {{ passwortfeld() }}
+    <button type="submit">Prüfen und speichern</button>
+  </form>
+  <p class="gedaempft"><small>Vor dem Speichern meldet sich die App mit dem Schlüssel bei Google an. Gespeichert wird nur auf dem Server
+    (Rechte 600, nicht in der Sicherung), angezeigt wird er nie wieder. Den alten Schlüssel danach in der Google Cloud Console löschen.</small></p>
+  {% if drive.herkunft == "App" %}
+  <form method="post" action="{{ basis }}/system/drive/schluessel/entfernen" class="zeile" data-rueckfrage="Drive-Schlüssel wirklich entfernen?">
+    {{ passwortfeld() }}
+    <button type="submit" class="leise">Schlüssel entfernen</button>
+  </form>
+  {% endif %}
+</details>
+{% endif %}
+</section>
+
+<section id="gmail">
+<h2>Gmail</h2>
+<dl class="status">
+  <dt>OAuth-Client</dt>
+  <dd>{% if gmail.client %}{% if gmail.client_id %}hinterlegt (Projekt {{ gmail.client_id }}){% endif %}{% if gmail.client_fehler %}<span role="alert">{{ gmail.client_fehler }}</span>{% endif %}
+    {% else %}<span class="gedaempft">keiner hinterlegt</span>{% endif %}</dd>
+  <dt>Postfach</dt>
+  <dd>{% if gmail.verbunden %}verbunden mit <strong>{{ gmail.email }}</strong> <small class="gedaempft">(seit {{ gmail.seit }} UTC, nur lesen)</small>
+    {% else %}<span class="gedaempft">nicht verbunden</span>{% endif %}</dd>
+  <dt>Rückruf-Adresse</dt>
+  <dd><code>{{ gmail.rueckruf }}</code><br><small class="gedaempft">So beim OAuth-Client in der Google Cloud Console unter „Autorisierte Weiterleitungs-URIs“ eintragen.</small></dd>
+</dl>
+
+{% if gmail.client and not gmail.client_fehler and ablage %}
+<form method="post" action="{{ basis }}/system/gmail/verbinden" class="zeile">
+  {{ passwortfeld() }}
+  <button type="submit">{% if gmail.verbunden %}Neu verbinden{% else %}Mit Gmail verbinden{% endif %}</button>
+</form>
+{% endif %}
+{% if gmail.verbunden %}
+<p><a href="{{ basis }}/gmail">Zu den gefundenen Nachrichten</a></p>
+<form method="post" action="{{ basis }}/system/gmail/trennen" class="zeile" data-rueckfrage="Gmail wirklich trennen? Die Erlaubnis wird auch bei Google zurückgezogen.">
+  {{ passwortfeld() }}
+  <button type="submit" class="leise">Trennen</button>
+</form>
+{% endif %}
+
+<form method="post" action="{{ basis }}/system/gmail/suche" class="zeile">
+  <label>Gmail-Suche <input type="text" name="suche" maxlength="300" value="{{ gmail.suche }}" required></label>
+  <button type="submit">Suche speichern</button>
+</form>
+<form method="post" action="{{ basis }}/system/gmail/suche" class="zeile">
+  <input type="hidden" name="zuruecksetzen" value="1">
+  <button type="submit" class="leise">Standardsuche</button>
+</form>
+<p class="gedaempft"><small>Gleiche Schreibweise wie im Suchfeld von Gmail, z. B. <code>from:hotel.de has:attachment newer_than:6m</code>.</small></p>
+
+{% if ablage %}
+<details>
+  <summary>{% if gmail.client %}OAuth-Client ersetzen oder entfernen{% else %}OAuth-Client hochladen{% endif %}</summary>
+  <form method="post" action="{{ basis }}/system/gmail/client" enctype="multipart/form-data" class="zeile">
+    <label>Client-Datei (JSON, Typ „Webanwendung“) <input type="file" name="datei" accept="application/json,.json" required></label>
+    {{ passwortfeld() }}
+    <button type="submit">Prüfen und speichern</button>
+  </form>
+  {% if gmail.client %}
+  <form method="post" action="{{ basis }}/system/gmail/client/entfernen" class="zeile" data-rueckfrage="OAuth-Client und Gmail-Verbindung entfernen?">
+    {{ passwortfeld() }}
+    <button type="submit" class="leise">Client und Verbindung entfernen</button>
+  </form>
+  {% endif %}
+  <p class="gedaempft"><small>Einrichtung bei Google (Gmail API, Zustimmungsbildschirm, Client): docs/betrieb.md, Abschnitt „Gmail“.</small></p>
+</details>
+{% endif %}
+</section>
 {% endblock %}

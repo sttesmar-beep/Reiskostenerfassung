@@ -13,6 +13,11 @@ chmod -R go-w "$PROGRAMM"
 install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$DATEN"
 install -d -m 700 -o root -g root "$SICHERUNGEN" "$PROTOKOLLE"
 
+# Schlüssel/Tokens aus der App (Drive-Schlüssel, Gmail): Ordner und Dateien gehören der App, nur für sie lesbar
+install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$GEHEIM"
+chown -h "$APP_UID:$APP_UID" "$GEHEIM"/* 2>/dev/null || true
+find "$GEHEIM" -mindepth 1 -maxdepth 1 -type f -exec chmod 600 {} +
+
 # Update aus der App: anfrage/ schreibt nur die App (root löscht dort nur), status/ schreibt nur root
 install -d -m 755 -o root -g root "$STEUERUNG" "$STATUS"
 install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$ANFRAGE"

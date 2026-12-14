@@ -12,6 +12,8 @@ CONTAINER="reisekosten"
 APP_UID="${REISEKOSTEN_APP_UID:-10001}"
 SICHERUNGEN_BEHALTEN="${REISEKOSTEN_SICHERUNGEN_BEHALTEN:-30}"
 # Austausch mit der App: anfrage/ (App schreibt, root löscht nur), status/ (root schreibt, App liest nur)
+# Schlüssel und Tokens (Drive, Gmail): nur die App liest und schreibt, nicht in der Sicherung
+GEHEIM="${REISEKOSTEN_GEHEIM:-/srv/reisekosten/geheim}"
 STEUERUNG="${REISEKOSTEN_STEUERUNG:-/srv/reisekosten/steuerung}"
 ANFRAGE="$STEUERUNG/anfrage"
 STATUS="$STEUERUNG/status"

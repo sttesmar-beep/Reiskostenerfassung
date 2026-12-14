@@ -9,10 +9,12 @@ services:
     environment:
       REISEKOSTEN_VERSION: ${REISEKOSTEN_VERSION}
       REISEKOSTEN_STEUERUNG: /steuerung
+      REISEKOSTEN_GEHEIM: /geheim
     volumes:
       - /srv/reisekosten/daten:/daten
-      # Schlüssel des Google-Dienstkontos (nur lesen; nicht in der Sicherung, bei Verlust neu erzeugen)
-      - /srv/reisekosten/geheim:/geheim:ro
+      # Schlüssel/Tokens für Google (Drive-Dienstkonto, Gmail): in der App hochladen/verbinden; Rechte 600,
+      # nicht in der Sicherung – bei Verlust Schlüssel neu erzeugen bzw. Gmail neu verbinden
+      - /srv/reisekosten/geheim:/geheim
       # Update aus der App: Anfrage ablegen (schreibbar) und Fortschritt lesen (nur lesen, gehört root)
       - /srv/reisekosten/steuerung/anfrage:/steuerung/anfrage
       - /srv/reisekosten/steuerung/status:/steuerung/status:ro

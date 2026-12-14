@@ -55,6 +55,10 @@ class NachgebautesGoogle:
     anfragen: list[str] = field(default_factory=list)
     token_abrufe: int = 0
     fehler_status: int | None = None
+    konto: str = "test@beispiel.iam.gserviceaccount.com"
+    ordner: dict[str, str] = field(
+        default_factory=lambda: {"name": "Rechnungen", "mimeType": "application/vnd.google-apps.folder"}
+    )
 
     def __call__(self, anfrage: urllib.request.Request, max_bytes: int) -> bytes:
         url = anfrage.full_url
@@ -73,6 +77,9 @@ class NachgebautesGoogle:
                 antwort["nextPageToken"] = str(nr + 1)
             return json.dumps(antwort).encode()
         datei_id = teile.path.rsplit("/", 1)[1]
+        if "alt" not in parameter:  # Angaben zum Ordner
+            assert parameter["fields"] == "name,mimeType"
+            return json.dumps(self.ordner).encode()
         assert parameter["alt"] == "media"
         inhalt = self.inhalte[datei_id]
         if len(inhalt) > max_bytes:
@@ -90,7 +97,7 @@ class NachgebautesGoogle:
         )
         assert json.loads(_b64_decode(kopf)) == {"alg": "RS256", "typ": "JWT", "kid": "test-kid"}
         claims = json.loads(_b64_decode(inhalt))
-        assert claims["iss"] == "test@beispiel.iam.gserviceaccount.com"
+        assert claims["iss"] == self.konto
         assert claims["scope"] == "https://www.googleapis.com/auth/drive.readonly"  # nur lesen
         assert claims["aud"] == drive.TOKEN_URI
         assert claims["exp"] - claims["iat"] == 3600
@@ -174,7 +181,7 @@ def test_fehlende_oder_kaputte_schluesseldatei_und_ordner_id(tmp_path: Path) -> 
     with pytest.raises(DriveFehler, match="fehlt"):
         Drive(tmp_path / "gibt-es-nicht.json", ORDNER)
     (tmp_path / "kaputt.json").write_text("{kein json", "utf-8")
-    with pytest.raises(DriveFehler, match="fehlt"):
+    with pytest.raises(DriveFehler, match="kein gültiges JSON"):
         Drive(tmp_path / "kaputt.json", ORDNER)
     with pytest.raises(DriveFehler, match="Ordner-ID"):
         Drive(_schluesseldatei(tmp_path), "x' or name contains '")

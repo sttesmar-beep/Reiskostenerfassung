@@ -318,6 +318,42 @@ def vergiss_drive(db: sqlite3.Connection, datei_id: str) -> bool:
     return db.execute("DELETE FROM drive_datei WHERE id = ?", (datei_id,)).rowcount > 0
 
 
+def liste_gmail(db: sqlite3.Connection) -> dict[str, DriveEintrag]:
+    """Gmail-Anhänge (ID = Nachricht:Teil), die schon übernommen oder ignoriert sind."""
+    return {
+        z["id"]: DriveEintrag(z["id"], z["name"], z["status"], z["geaendert"])
+        for z in db.execute("SELECT * FROM gmail_anhang ORDER BY geaendert DESC, id")
+    }
+
+
+def merke_gmail(db: sqlite3.Connection, e: DriveEintrag) -> None:
+    """Wirft sqlite3.IntegrityError, wenn der Anhang schon gemerkt ist."""
+    db.execute(
+        "INSERT INTO gmail_anhang (id, name, status, geaendert) VALUES (?, ?, ?, ?)",
+        (e.id, e.name, e.status, e.geaendert),
+    )
+
+
+def vergiss_gmail(db: sqlite3.Connection, anhang_id: str) -> bool:
+    return db.execute("DELETE FROM gmail_anhang WHERE id = ?", (anhang_id,)).rowcount > 0
+
+
+# --- Einstellungen aus der App ------------------------------------------------------------------------
+
+
+def lade_einstellung(db: sqlite3.Connection, name: str) -> str | None:
+    zeile = db.execute("SELECT wert FROM einstellung WHERE name = ?", (name,)).fetchone()
+    return None if zeile is None else str(zeile["wert"])
+
+
+def setze_einstellung(db: sqlite3.Connection, name: str, wert: str | None) -> None:
+    """None löscht die Einstellung (dann gilt der Standard bzw. die Umgebungsvariable)."""
+    if wert is None:
+        db.execute("DELETE FROM einstellung WHERE name = ?", (name,))
+    else:
+        db.execute("INSERT OR REPLACE INTO einstellung (name, wert) VALUES (?, ?)", (name, wert))
+
+
 # --- Bestätigte Wochen ohne Aufenthalt --------------------------------------------------------------
 
 

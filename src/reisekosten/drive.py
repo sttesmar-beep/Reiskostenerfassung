@@ -33,7 +33,10 @@ ZEITLIMIT = 30  # Sekunden je Anfrage
 MAX_ANTWORT = 5 * 1024 * 1024  # Listen und Token
 MAX_SEITEN = 20  # Seiten der Dateiliste (je 200 Dateien)
 MIME_TYPEN = ("application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic")
+ORDNER_MIME = "application/vnd.google-apps.folder"
+MAX_SCHLUESSEL = 64 * 1024  # Schlüsseldatei beim Hochladen
 _ID = re.compile(r"[A-Za-z0-9_-]{10,200}")
+_ORDNER_IM_LINK = re.compile(r"(?:/folders/|[?&]id=)([A-Za-z0-9_-]{10,200})")
 
 
 def gueltige_id(wert: str) -> bool:
@@ -41,8 +44,60 @@ def gueltige_id(wert: str) -> bool:
     return bool(_ID.fullmatch(wert))
 
 
+def ordner_aus_link(text: str) -> str | None:
+    """Ordner-ID aus einem Drive-Link (…/folders/<ID>, …?id=<ID>) oder die ID selbst; sonst None."""
+    text = text.strip()
+    if gueltige_id(text):
+        return text
+    if not text.startswith("https://drive.google.com/"):
+        return None
+    treffer = _ORDNER_IM_LINK.search(text)
+    return treffer.group(1) if treffer else None
+
+
 class DriveFehler(Exception):
     """Fehler beim Zugriff auf Drive; der Text ist für die Oberfläche gedacht (ohne Geheimnisse)."""
+
+
+@dataclass(frozen=True)
+class Dienstkonto:
+    """Geprüfter Schlüssel eines Dienstkontos (der private Schlüssel bleibt im Objekt)."""
+
+    konto: str
+    schluessel_id: str
+    schluessel: Any  # RSAPrivateKey (cryptography wird erst bei Bedarf geladen)
+
+
+def lies_schluessel(inhalt: bytes) -> Dienstkonto:
+    """Prüft eine Schlüsseldatei von Google (JSON eines Dienstkontos). Fehlertexte ohne Geheimnisse."""
+    try:
+        daten = json.loads(inhalt.decode("utf-8"))
+    except ValueError:
+        raise DriveFehler("Schlüsseldatei ist kein gültiges JSON.") from None
+    if not isinstance(daten, dict) or daten.get("type") != "service_account":
+        raise DriveFehler("Schlüsseldatei ist kein Dienstkonto-Schlüssel (JSON von Google).")
+    if daten.get("token_uri", TOKEN_URI) != TOKEN_URI:  # Signatur nie an fremde Adressen schicken
+        raise DriveFehler("Schlüsseldatei nennt eine unerwartete Anmeldeadresse.")
+    konto = daten.get("client_email")
+    if (
+        not isinstance(konto, str)
+        or not re.fullmatch(r"[a-z0-9.-]{1,100}@[a-z0-9.-]{1,100}", konto)
+        or (not konto.endswith(".iam.gserviceaccount.com"))
+    ):
+        raise DriveFehler("Schlüsseldatei nennt keine gültige Adresse eines Dienstkontos.")
+    from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+    from cryptography.hazmat.primitives.serialization import load_pem_private_key
+
+    try:
+        schluessel = load_pem_private_key(str(daten["private_key"]).encode("ascii"), password=None)
+    except (KeyError, ValueError, TypeError, UnicodeEncodeError):
+        raise DriveFehler("Privater Schlüssel in der Schlüsseldatei ist ungültig.") from None
+    if not isinstance(schluessel, RSAPrivateKey):
+        raise DriveFehler("Privater Schlüssel ist kein RSA-Schlüssel.")
+    schluessel_id = str(daten.get("private_key_id", ""))
+    return Dienstkonto(
+        konto, schluessel_id if re.fullmatch(r"[A-Za-z0-9_-]{0,64}", schluessel_id) else "", schluessel
+    )
 
 
 @dataclass(frozen=True)
@@ -103,33 +158,23 @@ def _b64(daten: bytes) -> str:
 class Drive:
     def __init__(
         self,
-        schluesseldatei: Path,
+        schluessel: Path | bytes,
         ordner_id: str,
         transport: Transport = _https_transport,
         uhr: Callable[[], float] = time.time,
     ) -> None:
-        if not _ID.fullmatch(ordner_id):
-            raise DriveFehler("Ordner-ID ungültig (REISEKOSTEN_DRIVE_ORDNER).")
-        try:
-            daten = json.loads(schluesseldatei.read_text("utf-8"))
-        except (OSError, ValueError):
-            raise DriveFehler("Schlüsseldatei des Dienstkontos fehlt oder ist unlesbar.") from None
-        if not isinstance(daten, dict) or daten.get("type") != "service_account":
-            raise DriveFehler("Schlüsseldatei ist kein Dienstkonto-Schlüssel (JSON von Google).")
-        if daten.get("token_uri", TOKEN_URI) != TOKEN_URI:  # Signatur nie an fremde Adressen schicken
-            raise DriveFehler("Schlüsseldatei nennt eine unerwartete Anmeldeadresse.")
-        from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-        from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-        try:
-            schluessel = load_pem_private_key(str(daten["private_key"]).encode("ascii"), password=None)
-        except (KeyError, ValueError, TypeError):
-            raise DriveFehler("Privater Schlüssel in der Schlüsseldatei ist ungültig.") from None
-        if not isinstance(schluessel, RSAPrivateKey):
-            raise DriveFehler("Privater Schlüssel ist kein RSA-Schlüssel.")
-        self._schluessel = schluessel
-        self._schluessel_id = str(daten.get("private_key_id", ""))
-        self.konto = str(daten.get("client_email", ""))
+        """schluessel: Pfad der Schlüsseldatei oder ihr Inhalt; ordner_id leer = nur Anmeldung testen."""
+        if ordner_id and not _ID.fullmatch(ordner_id):
+            raise DriveFehler("Ordner-ID ungültig.")
+        if isinstance(schluessel, Path):
+            try:
+                schluessel = schluessel.read_bytes()
+            except OSError:
+                raise DriveFehler("Schlüsseldatei des Dienstkontos fehlt oder ist unlesbar.") from None
+        dienstkonto = lies_schluessel(schluessel)
+        self._schluessel = dienstkonto.schluessel
+        self._schluessel_id = dienstkonto.schluessel_id
+        self.konto = dienstkonto.konto
         self.ordner_id = ordner_id
         self._transport = transport
         self._uhr = uhr
@@ -187,8 +232,26 @@ class Drive:
             url, headers={"Authorization": f"Bearer {self._zugriffstoken()}"}
         )
 
+    def anmeldung_testen(self) -> None:
+        """Holt ein Zugriffstoken (DriveFehler, wenn Google den Schlüssel ablehnt)."""
+        self._zugriffstoken()
+
+    def ordner(self) -> str:
+        """Name des eingestellten Ordners (DriveFehler, wenn nicht geteilt oder kein Ordner)."""
+        self._ordner_pflicht()
+        parameter = urllib.parse.urlencode({"fields": "name,mimeType", "supportsAllDrives": "true"})
+        daten = self._json(self._anfrage(f"{API}/{self.ordner_id}?{parameter}"))
+        if daten.get("mimeType") != ORDNER_MIME:
+            raise DriveFehler("Die eingestellte ID gehört zu einer Datei, nicht zu einem Ordner.")
+        return str(daten.get("name", ""))[:255]
+
+    def _ordner_pflicht(self) -> None:
+        if not self.ordner_id:
+            raise DriveFehler("Kein Drive-Ordner eingestellt (Seite „System“).")
+
     def dateien(self) -> list[DriveDatei]:
         """Rechnungsdateien (PDF/Fotos) direkt im Ordner, sortiert nach Name und ID."""
+        self._ordner_pflicht()
         ergebnis: list[DriveDatei] = []
         seite: str | None = None
         for _ in range(MAX_SEITEN):

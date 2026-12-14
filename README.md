@@ -48,8 +48,10 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Schneller: unter „Neue Woche“ die Hotelrechnung (PDF oder Foto) hochladen – Daten, Hotel und Kosten werden
    vorgeschlagen, du prüfst und legst an. Bei vorhandenen Belegen: „Kosten auslesen“. Fotos und Scans liest die
    Texterkennung (tesseract); lokal dafür `sudo apt-get install tesseract-ocr tesseract-ocr-deu poppler-utils`.
-   **Drive**: Rechnungen aus dem freigegebenen Google-Drive-Ordner auswählen und übernehmen (Einrichtung:
-   `docs/betrieb.md`); sie erscheinen in der Übersicht als Entwurf.
+   **Drive** und **Gmail**: Rechnungen aus dem freigegebenen Google-Drive-Ordner bzw. Anhänge von
+   Buchungsbestätigungen aus dem Postfach auswählen und übernehmen; sie erscheinen in der Übersicht als Entwurf.
+   Einrichtung in der App unter „System“ (Schlüssel/Client hochladen, Ordner, Verbinden), Schritte bei Google:
+   `docs/betrieb.md`.
    Extra-Rechnung (z. B. City Tax): hochladen und „zu dieser Woche hinzufügen“ wählen. Doppelt hochgeladene
    Rechnungen werden gemeldet.
    **Prüfung** in der Übersicht: sich überschneidende Wochen werden abgelehnt bzw. gemeldet; Kalenderwochen ohne
@@ -69,7 +71,7 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 ## Aufbau
 | Bereich | Ordner/Dateien |
 |---|---|
-| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `pruefungen.py` (Wochen-Prüfungen), `rechnung.py` (Rechnung auslesen), `texterkennung.py` (OCR), `drive.py` + `drive_routen.py` (Google Drive), `pwa.py`, `vorlagen/`, `statisch/` |
+| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `pruefungen.py` (Wochen-Prüfungen), `rechnung.py` (Rechnung auslesen), `texterkennung.py` (OCR), `drive.py` + `drive_routen.py` (Google Drive), `gmail.py` + `gmail_routen.py` (Gmail), `google_zugang.py` + `geheimnisse.py` (Schlüssel/Tokens), `system_routen.py` (System: Update, Google), `pwa.py`, `vorlagen/`, `statisch/` |
 | Tests, Testdaten-Generator, Snapshot-Helfer | `tests/` |
 | Werkzeuge/Betrieb | `tools/` (Update, Sicherung, Probe, Wiederherstellung), `deploy/`, `Dockerfile` |
 | Doku | `docs/` |

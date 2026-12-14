@@ -13,7 +13,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from reisekosten import belege, eingaben, rechnung
-from reisekosten.drive import Drive, DriveDatei, DriveFehler, DriveQuelle, gueltige_id
+from reisekosten.drive import DriveDatei, DriveFehler, DriveQuelle, gueltige_id
+from reisekosten.google_zugang import drive_quelle
 from reisekosten.seiten import rendere
 from reisekosten.speicher import (
     Beleg,
@@ -31,19 +32,6 @@ log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(pflicht_anmeldung)])
 
 MAX_JE_AUFRUF = 20  # Dateien je „Übernehmen“ (Download dauert)
-
-
-def quelle(request: Request) -> DriveQuelle | None:
-    """Drive-Zugang aus den Einstellungen, einmal je App erzeugt (Token wird wiederverwendet)."""
-    vorhanden: DriveQuelle | None = getattr(request.app.state, "drive", None)
-    if vorhanden is not None:
-        return vorhanden
-    e = einstellungen(request)
-    if e.drive_schluessel is None or not e.drive_ordner:
-        return None
-    neu = Drive(e.drive_schluessel, e.drive_ordner)  # DriveFehler bei falscher Einrichtung
-    request.app.state.drive = neu
-    return neu
 
 
 def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
@@ -71,7 +59,7 @@ def _meldung(uebernommen: int, fehler: int) -> str:
 def drive_seite(request: Request, db: Db, uebernommen: int = 0, fehlgeschlagen: int = 0) -> HTMLResponse:
     meldung = _meldung(max(0, min(uebernommen, 999)), max(0, min(fehlgeschlagen, 999)))
     try:
-        q = quelle(request)
+        q = drive_quelle(request, db)
         if q is None:
             return _seite(request, eingerichtet=False)
         dateien = q.dateien()
@@ -88,16 +76,21 @@ def drive_seite(request: Request, db: Db, uebernommen: int = 0, fehlgeschlagen: 
     )
 
 
-def _jahr(d: DriveDatei, inhalt: bytes, ersatz: int) -> int:
-    """Jahr der Anreise aus dem PDF-Text (schnell, ohne Texterkennung), sonst Änderungsjahr in Drive."""
-    if d.mime == "application/pdf":
+def beleg_jahr(inhalt: bytes, zeitpunkt: str, ersatz: int) -> int:
+    """Ablagejahr eines Belegs: Anreise aus dem PDF-Text (schnell, ohne Texterkennung), sonst das Jahr des
+    Zeitpunkts der Quelle (Änderung in Drive, Eingang in Gmail), sonst ersatz."""
+    if inhalt.startswith(b"%PDF"):
         v = rechnung.lies_rechnung(rechnung.text_aus_pdf(inhalt))
         if v.anreise:
             return v.anreise.year
     try:
-        return datetime.fromisoformat(d.geaendert.replace("Z", "+00:00")).year
+        return datetime.fromisoformat(zeitpunkt.replace("Z", "+00:00")).year
     except ValueError:
         return ersatz
+
+
+def _jahr(d: DriveDatei, inhalt: bytes, ersatz: int) -> int:
+    return beleg_jahr(inhalt, d.geaendert, ersatz)
 
 
 def _uebernimm(request: Request, db: sqlite3.Connection, q: DriveQuelle, ids: list[str]) -> tuple[int, int]:
@@ -143,7 +136,7 @@ async def drive_uebernehmen(request: Request, db: Db) -> Response:
     if not ids:
         return RedirectResponse(pfad(request, "/drive"), status_code=303)
     try:
-        q = quelle(request)
+        q = drive_quelle(request, db)
         if q is None:
             return _seite(request, 400, eingerichtet=False)
         ok, fehler = await run_in_threadpool(_uebernimm, request, db, q, ids[:MAX_JE_AUFRUF])

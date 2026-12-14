@@ -5,9 +5,8 @@
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 
 {% if not eingerichtet %}
-<p class="hinweis">Drive ist auf diesem Server nicht eingerichtet. Nötig sind die Schlüsseldatei eines Google-Dienstkontos
-  (<code>REISEKOSTEN_DRIVE_SCHLUESSEL</code>) und die ID des freigegebenen Ordners (<code>REISEKOSTEN_DRIVE_ORDNER</code>) –
-  siehe <code>docs/betrieb.md</code>.</p>
+<p class="hinweis">Drive ist noch nicht eingerichtet. Nötig sind die Schlüsseldatei eines Google-Dienstkontos und der
+  freigegebene Ordner – beides unter <a href="{{ basis }}/system#drive">System → Google Drive</a>.</p>
 {% elif not fehler %}
 <p class="gedaempft">Gelesen wird nur der Ordner, der mit {{ konto }} geteilt ist. In Drive wird nichts verändert.
   Übernommene Dateien erscheinen in der Übersicht als Entwurf; dort werden sie ausgelesen und einer Woche zugeordnet.</p>

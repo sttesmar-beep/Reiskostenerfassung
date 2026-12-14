@@ -10,7 +10,7 @@ Alle Befehle als **root** auf dem Server (`ssh root@srv1454264.hstgr.cloud`), in
 | Container / Benutzer | `reisekosten`, läuft als UID 10001, schreibgeschützt, ohne offenen Port, hinter Traefik |
 | Daten (Datenbank, Belege) | `/srv/reisekosten/daten` (UID 10001, chmod 700) |
 | Einstellungen | `/etc/reisekosten.env` (chmod 600, Vorlage: `.env.beispiel`) – enthält keine Passwörter |
-| Google-Drive-Schlüssel | `/srv/reisekosten/geheim/drive.json` (UID 10001, chmod 400; nicht in der Sicherung) |
+| Schlüssel/Tokens für Google | `/srv/reisekosten/geheim/` (UID 10001, chmod 700, Dateien 600; nicht in der Sicherung): `drive.json`, `gmail-client.json`, `gmail-token.json` – werden in der App unter „System“ hochgeladen bzw. beim Verbinden angelegt |
 | Sicherungen | lokal: `/srv/reisekosten/sicherungen` · zweiter Ort: **noch offen** |
 | Protokolle | `/var/log/reisekosten/update.log`, `sicherung.log`, `probe.log` |
 | Zeitplan | `/etc/cron.d/reisekosten` (Sicherung täglich 03:17, Probe am 1. des Monats 04:47) |
@@ -57,25 +57,51 @@ git -C /opt/reisekosten config core.sshCommand "ssh -i /root/.ssh/reisekosten_de
 Voraussetzung: Dienstkonto in der Google Cloud Console mit aktivierter „Google Drive API“; der Ordner ist in Drive
 mit der Adresse des Dienstkontos als **Betrachter** geteilt. Die App liest nur diesen Ordner und ändert nichts.
 
-1. Schlüsseldatei (JSON) **vom eigenen PC** auf den Server kopieren – nie per Chat oder E-Mail:
-   ```bash
-   scp ~/Downloads/<schluessel>.json root@srv1454264.hstgr.cloud:/root/drive.json
-   ```
-2. Auf dem Server ablegen (nur der Dienst darf lesen) und Kopie löschen:
-   ```bash
-   install -d -o 10001 -g 10001 -m 500 /srv/reisekosten/geheim && install -o 10001 -g 10001 -m 400 /root/drive.json /srv/reisekosten/geheim/drive.json && shred -u /root/drive.json
-   ```
-3. Einstellungen ergänzen (Ordner-ID aus der Drive-Adresse `…/folders/<ID>`):
-   ```bash
-   printf '%s\n' 'REISEKOSTEN_DRIVE_SCHLUESSEL=/geheim/drive.json' 'REISEKOSTEN_DRIVE_ORDNER=<ID>' >> /etc/reisekosten.env
-   ```
-4. Update ausführen (`/opt/reisekosten/tools/update.sh --erzwingen`), dann im Browser „Drive“ öffnen.
+Einmalig auf dem Server (macht die Ablage für die App beschreibbar; wiederholbar):
+```bash
+/opt/reisekosten/tools/einrichten.sh
+```
+Danach alles in der App unter **System → Google Drive**:
+1. „Schlüssel hochladen“: JSON-Schlüssel des Dienstkontos auswählen, Passwort eingeben. Die App meldet sich damit
+   zur Probe bei Google an und speichert erst dann (Datei `drive.json`, Rechte 600). Der Inhalt wird nie angezeigt.
+2. „Ordner“: Link aus der Adresszeile von Drive einfügen (`https://drive.google.com/drive/folders/…`) → speichern.
+   Die Einstellung in der App geht vor `REISEKOSTEN_DRIVE_ORDNER` aus `/etc/reisekosten.env`.
+3. „Verbindung testen“ zeigt Ordnername und Anzahl der Rechnungsdateien.
 
 **Schlüssel tauschen** (z. B. wenn er in falsche Hände geraten sein könnte): in der Cloud Console beim Dienstkonto
-unter „Schlüssel“ einen neuen JSON-Schlüssel erstellen, Schritte 1–2 wiederholen (`install` überschreibt), dann
-`docker restart reisekosten` und den alten Schlüssel in der Console löschen.
+unter „Schlüssel“ einen neuen JSON-Schlüssel erstellen, in der App hochladen (ersetzt den alten), dann den alten
+Schlüssel in der Console löschen. Die heruntergeladene Datei auf dem PC danach löschen.
 Fehlermeldung „Anmeldung bei Google abgelehnt“ = Schlüssel gelöscht/gesperrt; „nicht gefunden … geteilt?“ =
 Ordnerfreigabe fehlt.
+
+## Gmail einrichten (Buchungsbestätigungen und Rechnungen aus dem Postfach)
+Die App liest mit Erlaubnis des Kontoinhabers (OAuth, Bereich `gmail.readonly` = nur lesen, das ganze Postfach) und
+zeigt unter „Gmail“ die neuesten 25 Nachrichten zur eingestellten Suche mit PDF-/Bild-Anhängen. Übernommene Anhänge
+werden Entwürfe (wie bei Drive). In Gmail wird nichts verändert.
+
+Einmalig in der Google Cloud Console (dasselbe Projekt wie für Drive ist möglich):
+1. „APIs & Dienste“ → „Bibliothek“ → **Gmail API** aktivieren.
+2. „OAuth-Zustimmungsbildschirm“ (bzw. „Google Auth Platform“): Nutzertyp **Extern**, App-Name z. B. „Reisekosten“,
+   eigene E-Mail-Adresse; Bereich `https://www.googleapis.com/auth/gmail.readonly` hinzufügen; unter „Testnutzer“
+   die eigene Gmail-Adresse eintragen.
+3. Veröffentlichungsstatus: Im Status **„Testen“ läuft die Verbindung nach 7 Tagen ab** (dann in der App „Neu
+   verbinden“). Mit **„In Produktion“** bleibt sie bestehen; ohne Prüfung durch Google erscheint beim Verbinden
+   der Hinweis „Google hat diese App nicht überprüft“ → „Erweitert“ → „Weiter zu Reisekosten (unsicher)“. Für
+   eine App, die nur man selbst nutzt, ist das üblich. (Noch nicht mit dem echten Konto erprobt.)
+4. „Anmeldedaten“ → „Anmeldedaten erstellen“ → **OAuth-Client-ID**, Typ **Webanwendung**, autorisierte
+   Weiterleitungs-URI genau so, wie sie in der App unter System → Gmail steht:
+   `https://srv1454264.hstgr.cloud/reisekosten/gmail/rueckruf` → erstellen → **JSON herunterladen**.
+
+Dann in der App unter **System → Gmail**:
+1. „OAuth-Client hochladen“: die JSON-Datei, Passwort → „Prüfen und speichern“ (Datei `gmail-client.json`).
+2. „Mit Gmail verbinden“ (Passwort) → „Weiter zu Google“ → Konto wählen, Lesezugriff erlauben → zurück zur App.
+   Das Dauer-Token liegt danach in `gmail-token.json` (Rechte 600) und wird nie angezeigt.
+3. Optional die Suche anpassen (Schreibweise wie im Gmail-Suchfeld).
+
+**Trennen** (System → Gmail → „Trennen“) zieht die Erlaubnis auch bei Google zurück und löscht das Token. Zusätzlich
+jederzeit möglich: myaccount.google.com → Sicherheit → „Drittanbieter-Apps mit Kontozugriff“.
+Meldung „Google akzeptiert die Gmail-Verbindung nicht mehr“ = Token abgelaufen (Status „Testen“) oder widerrufen →
+„Neu verbinden“. „Zugriff verweigert – Gmail API aktiviert?“ = Schritt 1 fehlt.
 
 ## Zustand prüfen
 ```bash

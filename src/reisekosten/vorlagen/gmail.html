@@ -1,0 +1,57 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Rechnungen und Buchungen aus Gmail</h1>
+{% if meldung %}<p class="hinweis" role="status">{{ meldung }}</p>{% endif %}
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+{% if neu_verbinden %}<p><a href="{{ basis }}/system#gmail">Unter „System“ neu verbinden</a></p>{% endif %}
+
+{% if not eingerichtet %}
+<p class="hinweis">Gmail ist noch nicht verbunden – unter <a href="{{ basis }}/system#gmail">System → Gmail</a> einrichten.</p>
+{% elif not fehler %}
+<p class="gedaempft">Postfach {{ konto }} (nur lesen). Suche: <code>{{ suche }}</code> – ändern unter <a href="{{ basis }}/system#gmail">System</a>.
+  Gezeigt werden die neuesten 25 passenden Nachrichten mit PDF- oder Bild-Anhang. Übernommene Anhänge erscheinen in der Übersicht als Entwurf.</p>
+
+{% set neu = [] %}
+{% for n in nachrichten %}{% for a in n.anhaenge if a.id not in gemerkt %}{% set _ = neu.append(a) %}{% endfor %}{% endfor %}
+<h2>Gefundene Nachrichten ({{ nachrichten | length }}, {{ neu | length }} neue Anhänge)</h2>
+{% if nachrichten %}
+<form method="post" action="{{ basis }}/gmail/uebernehmen" id="gmail-auswahl"></form>
+<div class="tabelle">
+<table class="drive">
+  <thead><tr><th>Übernehmen</th><th>Anhang</th><th>Nachricht</th><th>Datum</th><th class="zahl">Größe</th><th></th></tr></thead>
+  <tbody>
+  {%- for n in nachrichten %}{% for a in n.anhaenge %}
+  {%- set e = gemerkt.get(a.id) %}
+  <tr>
+    <td>{% if not e %}<input type="checkbox" name="anhang" value="{{ a.id }}" form="gmail-auswahl" aria-label="{{ a.name }} übernehmen">{% elif e.status == "uebernommen" %}übernommen{% else %}ignoriert{% endif %}</td>
+    <td class="name">{{ a.name }}</td>
+    <td class="name">{{ n.betreff }}<br><small class="gedaempft">{{ n.absender }}</small></td>
+    <td>{{ n.datum }}</td>
+    <td class="zahl">{{ (a.groesse / 1024) | round | int }} KB</td>
+    <td>{% if not e %}<form method="post" action="{{ basis }}/gmail/{{ a.id }}/ignorieren"><input type="hidden" name="name" value="{{ a.name }}"><button type="submit" class="leise">Ignorieren</button></form>{% endif %}</td>
+  </tr>
+  {%- endfor %}{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if neu %}
+<button type="submit" form="gmail-auswahl">Ausgewählte übernehmen</button>
+<small class="gedaempft">Höchstens 20 auf einmal.</small>
+{% endif %}
+{% else %}
+<p class="gedaempft">Keine passenden Nachrichten mit Anhang gefunden.</p>
+{% endif %}
+
+{% for titel, liste in [("Ignoriert", ignoriert), ("Bereits übernommen", uebernommen)] if liste %}
+<details>
+  <summary>{{ titel }} ({{ liste | length }})</summary>
+  <ul>
+  {%- for e in liste %}
+    <li>{{ e.name }} <small>({{ e.geaendert[:10] }})</small>
+      <form method="post" action="{{ basis }}/gmail/{{ e.id }}/wieder" class="inline"><button type="submit" class="leise">Wieder anbieten</button></form></li>
+  {%- endfor %}
+  </ul>
+</details>
+{% endfor %}
+{% endif %}
+{% endblock %}

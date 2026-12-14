@@ -142,3 +142,7 @@ pre.protokoll { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.75r
 .blaettern .knopf { flex: 1; text-align: center; }
 .knopf.aus { opacity: 0.4; cursor: default; }
 h2.zeitraum { margin-bottom: 0.2rem; }
+dl.status { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0.5rem 0 1rem; }
+dl.status dt { font-weight: 600; }
+dl.status dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { dl.status { grid-template-columns: 1fr; } dl.status dd { margin-bottom: 0.4rem; } }

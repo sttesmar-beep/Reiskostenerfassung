@@ -115,6 +115,19 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
         bestaetigt TEXT NOT NULL
     );
     """,
+    # 6: Einstellungen aus der App (z. B. Drive-Ordner, Gmail-Suche) und schon übernommene Gmail-Anhänge.
+    """
+    CREATE TABLE einstellung (
+        name TEXT PRIMARY KEY,
+        wert TEXT NOT NULL
+    );
+    CREATE TABLE gmail_anhang (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('uebernommen', 'ignoriert')),
+        geaendert TEXT NOT NULL
+    );
+    """,
 )
 
 

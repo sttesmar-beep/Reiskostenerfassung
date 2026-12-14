@@ -1,0 +1,485 @@
+"""Gmail per OAuth: Client prüfen, verbinden (state + PKCE), suchen, Anhänge übernehmen, trennen.
+
+Mit nachgebautem Google – keine echten Zugangsdaten, keine echten E-Mails (BL-02).
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from reisekosten import belege, gmail, system_routen
+from reisekosten.app import erstelle_app, innere_app
+from reisekosten.datenbank import verbinde
+from reisekosten.einstellungen import lade_einstellungen
+from reisekosten.gmail import Gmail, GmailFehler, NeuVerbinden, OAuthClient, Verbindung
+from reisekosten.speicher import lade_einstellung, liste_gmail
+from tests import rechnungen
+from tests.hilfen import PASSWORT, StellbareUhr, anmelden, client, mit_konto
+
+CLIENT_ID = "123456789012-abcdefghijklmnop.apps.googleusercontent.com"
+CLIENT = {
+    "web": {
+        "client_id": CLIENT_ID,
+        "project_id": "test-projekt",
+        "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+        "token_uri": "https://oauth2.googleapis.com/token",
+        "client_secret": "GOCSPX-test_geheimnis-123",
+        "redirect_uris": ["https://testserver/reisekosten/gmail/rueckruf"],
+    }
+}
+PDF = rechnungen.pdf_mit_text(rechnungen.DESIGN.splitlines())
+DAUER = "dauer-1"  # Dauer-Token im Nachbau (kein echtes Geheimnis)
+GEMEIN = "<script>alert('x')</script> Buchung \"Zur Post\" 100% _; Ü"
+
+
+def _b64(daten: bytes) -> str:
+    return base64.urlsafe_b64encode(daten).rstrip(b"=").decode()
+
+
+def _teil(teil: str, name: str, mime: str, **body: object) -> dict[str, object]:
+    return {"partId": teil, "filename": name, "mimeType": mime, "body": body}
+
+
+def _nachrichten() -> dict[str, dict[str, object]]:
+    return {
+        "0000aaaa1111bbbb": {
+            "id": "0000aaaa1111bbbb",
+            "internalDate": "1762329600000",  # 2025-11-05
+            "payload": {
+                "partId": "",
+                "mimeType": "multipart/mixed",
+                "headers": [
+                    {"name": "Subject", "value": f"Ihre Buchung\r\n{GEMEIN}"},
+                    {"name": "From", "value": "Hotel <info@hotel.example>"},
+                ],
+                "parts": [
+                    _teil("0", "", "text/plain", size=10, data=_b64(b"Hallo")),
+                    {
+                        "partId": "1",
+                        "mimeType": "multipart/alternative",
+                        "parts": [
+                            _teil(
+                                "1.0", "Rechnung.pdf", "application/pdf", size=len(PDF), attachmentId="att-1"
+                            )
+                        ],
+                    },
+                    _teil("2", "logo.gif", "image/gif", size=10, attachmentId="att-gif"),
+                    _teil(
+                        "3", f"{GEMEIN}.pdf", "application/octet-stream", size=len(PDF), attachmentId="att-3"
+                    ),
+                ],
+            },
+        },
+        "0000cccc2222dddd": {
+            "id": "0000cccc2222dddd",
+            "internalDate": "1765000000000",
+            "payload": {
+                "partId": "",
+                "mimeType": "multipart/mixed",
+                "headers": [{"name": "Subject", "value": "klein"}],
+                "parts": [_teil("1", "foto.png", "image/png", size=8, data=_b64(b"MZ kein Bild"))],
+            },
+        },
+        "0000eeee3333ffff": {  # ohne Anhang: wird nicht angezeigt
+            "id": "0000eeee3333ffff",
+            "internalDate": "1765000000000",
+            "payload": {"partId": "", "mimeType": "text/plain", "headers": [], "body": {"size": 1}},
+        },
+    }
+
+
+@dataclass
+class NachgebautesGmail:
+    """Antwortet wie Google (Token, Profil, Suche, Nachrichten, Anhänge, Widerruf) – als (Status, Inhalt)."""
+
+    nachrichten: dict[str, dict[str, object]] = field(default_factory=_nachrichten)
+    anhaenge: dict[str, bytes] = field(default_factory=lambda: {"att-1": PDF, "att-3": PDF})
+    gesperrt: bool = False  # Dauer-Token widerrufen
+    ohne_refresh: bool = False
+    bereich: str = gmail.BEREICH
+    anfragen: list[str] = field(default_factory=list)
+    token_abrufe: int = 0
+    widerrufen: list[str] = field(default_factory=list)
+    challenge: str = ""
+    rueckruf: str = "https://testserver/reisekosten/gmail/rueckruf"
+
+    def __call__(self, anfrage: urllib.request.Request, max_bytes: int) -> tuple[int, bytes]:
+        url = anfrage.full_url
+        self.anfragen.append(url)
+        if url == gmail.TOKEN_URI:
+            return self._token(anfrage)
+        if url == gmail.REVOKE_URI:
+            assert isinstance(anfrage.data, bytes)
+            self.widerrufen.append(dict(urllib.parse.parse_qsl(anfrage.data.decode()))["token"])
+            return 200, b"{}"
+        assert anfrage.get_header("Authorization") == "Bearer zugang-1"
+        teile = urllib.parse.urlsplit(url)
+        assert url.startswith(gmail.API)
+        pfad = teile.path.removeprefix("/gmail/v1/users/me")
+        parameter = dict(urllib.parse.parse_qsl(teile.query))
+        if pfad == "/profile":
+            return 200, json.dumps({"emailAddress": "ich@example.org"}).encode()
+        if pfad == "/messages":
+            assert parameter["maxResults"] == "25"
+            ids = [{"id": i} for i in self.nachrichten] + [{"id": "../boese"}]
+            return 200, json.dumps({"messages": ids}).encode()
+        if m := re.fullmatch(r"/messages/(\w+)/attachments/([\w-]+)", pfad):
+            if m.group(2) not in self.anhaenge:
+                return 404, b"{}"
+            return 200, json.dumps({"data": _b64(self.anhaenge[m.group(2)])}).encode()
+        if m := re.fullmatch(r"/messages/(\w+)", pfad):
+            assert parameter["format"] == "full"
+            if m.group(1) not in self.nachrichten:
+                return 404, b"{}"
+            return 200, json.dumps(self.nachrichten[m.group(1)]).encode()
+        raise AssertionError(url)
+
+    def _token(self, anfrage: urllib.request.Request) -> tuple[int, bytes]:
+        assert isinstance(anfrage.data, bytes)
+        f = dict(urllib.parse.parse_qsl(anfrage.data.decode()))
+        assert (f["client_id"], f["client_secret"]) == (CLIENT_ID, "GOCSPX-test_geheimnis-123")
+        self.token_abrufe += 1
+        if f["grant_type"] == "authorization_code":
+            if f["code"] != "code-1":
+                return 400, json.dumps({"error": "invalid_grant"}).encode()
+            assert f["redirect_uri"] == self.rueckruf
+            if self.challenge:  # PKCE: Prüfwert passt zum Wert aus der Anmeldeadresse
+                assert _b64(hashlib.sha256(f["code_verifier"].encode()).digest()) == self.challenge
+            antwort: dict[str, object] = {
+                "access_token": "zugang-1",
+                "expires_in": 3599,
+                "scope": self.bereich,
+            }
+            if not self.ohne_refresh:
+                antwort["refresh_token"] = DAUER
+            return 200, json.dumps(antwort).encode()
+        assert f["grant_type"] == "refresh_token" and f["refresh_token"] == DAUER
+        if self.gesperrt:
+            return 400, json.dumps(
+                {"error": "invalid_grant", "error_description": "Token has been expired"}
+            ).encode()
+        return 200, json.dumps({"access_token": "zugang-1", "expires_in": 3599}).encode()
+
+
+def _gmail(google: NachgebautesGmail) -> Gmail:
+    return Gmail(
+        OAuthClient(CLIENT_ID, "GOCSPX-test_geheimnis-123"),
+        Verbindung("ich@example.org", "", "dauer-1"),
+        google,
+    )
+
+
+# --- Modul ---------------------------------------------------------------------------------------
+
+
+def test_client_pruefen() -> None:
+    c = gmail.lies_client(json.dumps(CLIENT).encode())
+    assert c.client_id == CLIENT_ID
+    assert "GOCSPX" not in repr(c)  # Geheimnis nie in Ausgaben
+
+
+@pytest.mark.parametrize(
+    ("daten", "text"),
+    [
+        ({"installed": CLIENT["web"]}, "Desktop"),
+        ({"type": "service_account"}, "kein OAuth-Client"),
+        ({"web": CLIENT["web"] | {"client_id": "x.apps.example.com"}}, "Client-ID"),
+        ({"web": CLIENT["web"] | {"client_secret": ""}}, "Client-Geheimnis"),
+        ({"web": CLIENT["web"] | {"token_uri": "https://boese.example/token"}}, "Anmeldeadressen"),
+        ({"web": CLIENT["web"] | {"auth_uri": "https://boese.example/auth"}}, "Anmeldeadressen"),
+    ],
+)
+def test_client_falsch(daten: dict[str, object], text: str) -> None:
+    with pytest.raises(GmailFehler, match=text):
+        gmail.lies_client(json.dumps(daten).encode())
+    with pytest.raises(GmailFehler, match="JSON"):
+        gmail.lies_client(b"\xff kein json")
+
+
+def test_anmeldeadresse_mit_pkce() -> None:
+    state, verifier, challenge = gmail.neue_anmeldung()
+    assert challenge == _b64(hashlib.sha256(verifier.encode()).digest())
+    assert len({state, gmail.neue_anmeldung()[0]}) == 2  # zufällig
+    adresse = gmail.anmeldeadresse(OAuthClient(CLIENT_ID, "s"), "https://x/rueckruf", state, challenge)
+    assert adresse.startswith("https://accounts.google.com/o/oauth2/auth?")
+    p = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(adresse).query))
+    assert p == {
+        "client_id": CLIENT_ID,
+        "redirect_uri": "https://x/rueckruf",
+        "response_type": "code",
+        "scope": "https://www.googleapis.com/auth/gmail.readonly",  # nur lesen
+        "access_type": "offline",
+        "prompt": "consent",
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+
+
+def test_code_tauschen() -> None:
+    client = OAuthClient(CLIENT_ID, "GOCSPX-test_geheimnis-123")
+    rueckruf = "https://testserver/reisekosten/gmail/rueckruf"
+    assert gmail.tausche_code(client, "code-1", rueckruf, "v", NachgebautesGmail()) == "dauer-1"
+    with pytest.raises(GmailFehler, match="invalid_grant"):
+        gmail.tausche_code(client, "falsch", rueckruf, "v", NachgebautesGmail())
+    with pytest.raises(GmailFehler, match="Dauer-Token"):
+        gmail.tausche_code(client, "code-1", rueckruf, "v", NachgebautesGmail(ohne_refresh=True))
+    with pytest.raises(GmailFehler, match="nicht erlaubt"):
+        gmail.tausche_code(client, "code-1", rueckruf, "v", NachgebautesGmail(bereich="openid email"))
+
+
+def test_suche_findet_anhaenge_in_verschachtelten_teilen() -> None:
+    google = NachgebautesGmail()
+    g = _gmail(google)
+    nachrichten = g.suche("has:attachment")
+    assert [n.id for n in nachrichten] == ["0000aaaa1111bbbb", "0000cccc2222dddd"]  # ohne Anhang weg
+    erste = nachrichten[0]
+    assert erste.datum == "2025-11-05"
+    assert "\r" not in erste.betreff and "\n" not in erste.betreff and GEMEIN in erste.betreff
+    assert [(a.id, a.name) for a in erste.anhaenge] == [
+        ("0000aaaa1111bbbb:1.0", "Rechnung.pdf"),
+        ("0000aaaa1111bbbb:3", f"{GEMEIN}.pdf"),  # octet-stream mit Endung .pdf; GIF nicht
+    ]
+    assert not any("boese" in u for u in google.anfragen)  # ungültige ID nicht abgefragt
+    anzahl = len(google.anfragen)
+    g.suche("has:attachment")
+    assert len(google.anfragen) == anzahl + 1  # Nachrichten zwischengespeichert, nur die Suche neu
+    assert google.token_abrufe == 1  # Zugriffstoken wiederverwendet
+
+
+def test_anhang_laden() -> None:
+    g = _gmail(NachgebautesGmail())
+    g.suche("x")
+    assert g.lade("0000aaaa1111bbbb:1.0") == PDF
+    assert g.lade("0000cccc2222dddd:1") == b"MZ kein Bild"  # klein: direkt in der Nachricht
+    with pytest.raises(GmailFehler, match="nicht gefunden"):
+        g.lade("0000aaaa1111bbbb:2")  # GIF ist kein Beleg
+    with pytest.raises(GmailFehler, match="Ungültige"):
+        g.lade("../etc:1")
+
+
+def test_zu_grosser_anhang(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(belege, "MAX_GROESSE", 100)
+    g = _gmail(NachgebautesGmail())
+    with pytest.raises(GmailFehler, match="größer"):
+        g.lade("0000aaaa1111bbbb:1.0")
+
+
+def test_widerrufenes_token() -> None:
+    with pytest.raises(NeuVerbinden, match="neu verbinden"):
+        _gmail(NachgebautesGmail(gesperrt=True)).suche("x")
+
+
+@pytest.mark.parametrize("suche", ["", "a\nb", "x" * 301, "\x00"])
+def test_suche_pruefen(suche: str) -> None:
+    with pytest.raises(ValueError):
+        gmail.pruefe_suche(suche)
+
+
+# --- Seiten --------------------------------------------------------------------------------------
+
+
+def _app(tmp_path: Path) -> FastAPI:
+    daten = tmp_path / "daten"
+    daten.mkdir()
+    (tmp_path / "geheim").mkdir(mode=0o700)
+    mit_konto(daten)
+    app = erstelle_app(
+        lade_einstellungen(
+            {"REISEKOSTEN_DATENVERZEICHNIS": str(daten), "REISEKOSTEN_GEHEIM": str(tmp_path / "geheim")}
+        )
+    )
+    innen = innere_app(app)
+    innen.state.uhr = StellbareUhr()
+    innen.state.gmail_transport = NachgebautesGmail()
+    return app
+
+
+@pytest.fixture
+def c(tmp_path: Path) -> TestClient:
+    testclient = client(_app(tmp_path))
+    assert anmelden(testclient) == 303
+    return testclient
+
+
+def _google(c: TestClient) -> NachgebautesGmail:
+    g = innere_app(c.app).state.gmail_transport  # type: ignore[arg-type]
+    assert isinstance(g, NachgebautesGmail)
+    return g
+
+
+def _client_hochladen(c: TestClient, inhalt: bytes, passwort: str = PASSWORT) -> int:
+    antwort = c.post(
+        "/system/gmail/client",
+        data={"passwort": passwort},
+        files={"datei": ("client.json", inhalt, "application/json")},
+    )
+    return int(antwort.status_code)
+
+
+def _verbinden_starten(c: TestClient) -> str:
+    seite = c.post("/system/gmail/verbinden", data={"passwort": PASSWORT})
+    assert seite.status_code == 200, seite.text
+    treffer = re.search(r'href="(https://accounts\.google\.com/[^"]+)"', seite.text)
+    assert treffer and "Weiter zu Google" in seite.text
+    p = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(treffer.group(1).replace("&amp;", "&")).query))
+    _google(c).challenge = p["code_challenge"]
+    assert p["redirect_uri"] == "https://testserver/reisekosten/gmail/rueckruf"
+    return p["state"]
+
+
+def _verbunden(c: TestClient, tmp_path: Path) -> None:
+    assert _client_hochladen(c, json.dumps(CLIENT).encode()) == 303
+    state = _verbinden_starten(c)
+    antwort = c.get("/gmail/rueckruf", params={"state": state, "code": "code-1"})
+    assert antwort.status_code == 200, antwort.text
+
+
+def test_nicht_eingerichtet(c: TestClient) -> None:
+    assert "noch nicht verbunden" in c.get("/gmail").text
+    seite = c.get("/system").text
+    assert "https://testserver/reisekosten/gmail/rueckruf" in seite  # zum Eintragen bei Google
+    assert "/system/gmail/verbinden" not in seite  # erst nach dem Client
+
+
+def test_client_hochladen(c: TestClient, tmp_path: Path) -> None:
+    assert _client_hochladen(c, json.dumps(CLIENT).encode(), passwort="falsch") == 400
+    assert _client_hochladen(c, json.dumps({"installed": CLIENT["web"]}).encode()) == 400
+    assert not (tmp_path / "geheim" / "gmail-client.json").exists()
+    assert _client_hochladen(c, json.dumps(CLIENT).encode()) == 303
+    datei = tmp_path / "geheim" / "gmail-client.json"
+    assert oct(datei.stat().st_mode)[-3:] == "600"
+    seite = c.get("/system").text
+    assert "Projekt 123456789012-…" in seite and "GOCSPX" not in seite
+
+
+def test_verbinden_und_rueckruf(c: TestClient, tmp_path: Path) -> None:
+    _client_hochladen(c, json.dumps(CLIENT).encode())
+    state = _verbinden_starten(c)
+    ohne_cookie = client(c.app)  # type: ignore[arg-type]  # Rückruf kommt von Google: ohne Sitzungs-Cookie (SameSite=Strict)
+    antwort = ohne_cookie.get("/gmail/rueckruf", params={"state": state, "code": "code-1"})
+    assert antwort.status_code == 200 and "Gmail verbunden: ich@example.org" in antwort.text
+    assert "/reisekosten/system#gmail" in antwort.text
+    token = tmp_path / "geheim" / "gmail-token.json"
+    assert oct(token.stat().st_mode)[-3:] == "600"
+    assert json.loads(token.read_text())["refresh_token"] == DAUER
+    assert "dauer-1" not in antwort.text and "dauer-1" not in c.get("/system").text
+    assert "verbunden mit <strong>ich@example.org</strong>" in c.get("/system").text
+    # state gilt nur einmal
+    noch_mal = ohne_cookie.get("/gmail/rueckruf", params={"state": state, "code": "code-1"})
+    assert noch_mal.status_code == 400 and "ungültig oder abgelaufen" in noch_mal.text
+
+
+def test_rueckruf_abgelehnt_oder_unbekannt(c: TestClient, tmp_path: Path) -> None:
+    _client_hochladen(c, json.dumps(CLIENT).encode())
+    assert c.get("/gmail/rueckruf", params={"state": "x" * 30, "code": "code-1"}).status_code == 400
+    assert c.get("/gmail/rueckruf", params={"state": "<script>", "code": "c"}).status_code == 400
+    state = _verbinden_starten(c)
+    antwort = c.get("/gmail/rueckruf", params={"state": state, "error": "access_denied"})
+    assert antwort.status_code == 400 and "nicht erlaubt" in antwort.text
+    state = _verbinden_starten(c)
+    antwort = c.get("/gmail/rueckruf", params={"state": state, "code": "falsch"})
+    assert antwort.status_code == 502 and "invalid_grant" in antwort.text
+    assert not (tmp_path / "geheim" / "gmail-token.json").exists()
+
+
+def test_anmeldung_laeuft_ab(c: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _client_hochladen(c, json.dumps(CLIENT).encode())
+    jetzt = [1000.0]
+    monkeypatch.setattr(system_routen, "_monoton", lambda: jetzt[0])
+    state = _verbinden_starten(c)
+    jetzt[0] += 601
+    assert c.get("/gmail/rueckruf", params={"state": state, "code": "code-1"}).status_code == 400
+
+
+def test_verbinden_braucht_passwort(c: TestClient) -> None:
+    _client_hochladen(c, json.dumps(CLIENT).encode())
+    antwort = c.post("/system/gmail/verbinden", data={"passwort": "falsch"})
+    assert antwort.status_code == 400 and "accounts.google.com" not in antwort.text
+
+
+def test_liste_uebernehmen_ignorieren(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    seite = c.get("/gmail").text
+    assert "Gefundene Nachrichten (2, 3 neue Anhänge)" in seite
+    assert "<script>alert" not in seite and "&lt;script&gt;" in seite
+    assert "logo.gif" not in seite
+    antwort = c.post(
+        "/gmail/uebernehmen", data={"anhang": ["0000aaaa1111bbbb:1.0", "0000cccc2222dddd:1", "../x:1"]}
+    )
+    assert antwort.headers["location"] == "/reisekosten/gmail?uebernommen=1&fehlgeschlagen=1"  # PNG kaputt
+    seite = c.get("/gmail?uebernommen=1&fehlgeschlagen=1").text
+    assert "1 Anhang/Anhänge übernommen" in seite and "Gefundene Nachrichten (2, 2 neue Anhänge)" in seite
+    db = verbinde(tmp_path / "daten")
+    try:
+        assert list(liste_gmail(db)) == ["0000aaaa1111bbbb:1.0"]
+        assert db.execute("SELECT count(*) FROM entwurf").fetchone()[0] == 1
+        pfad = db.execute("SELECT datei FROM entwurf").fetchone()[0]
+    finally:
+        db.close()
+    assert pfad.startswith("belege/2026/")  # Jahr der Anreise aus dem PDF
+    # noch einmal: kein doppelter Beleg
+    c.post("/gmail/uebernehmen", data={"anhang": ["0000aaaa1111bbbb:1.0"]})
+    c.post(f"/gmail/{'0000aaaa1111bbbb:3'}/ignorieren", data={"name": GEMEIN})
+    seite = c.get("/gmail").text
+    assert "Ignoriert (1)" in seite and "Bereits übernommen (1)" in seite
+    c.post("/gmail/0000aaaa1111bbbb:3/wieder")
+    assert "Ignoriert (" not in c.get("/gmail").text
+
+
+def test_abgelaufene_verbindung(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    _google(c).gesperrt = True
+    innere_app(c.app).state.gmail_zwischenspeicher = None  # type: ignore[arg-type]  # neues Zugriffstoken nötig
+    seite = c.get("/gmail")
+    assert seite.status_code == 502 and "neu verbinden" in seite.text
+    assert "/reisekosten/system#gmail" in seite.text
+
+
+def test_trennen(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    assert c.post("/system/gmail/trennen", data={"passwort": "falsch"}).status_code == 400
+    assert c.post("/system/gmail/trennen", data={"passwort": PASSWORT}).status_code == 303
+    assert _google(c).widerrufen == ["dauer-1"]  # auch bei Google zurückgezogen
+    assert not (tmp_path / "geheim" / "gmail-token.json").exists()
+    assert (tmp_path / "geheim" / "gmail-client.json").exists()
+    assert "noch nicht verbunden" in c.get("/gmail").text
+
+
+def test_client_entfernen_trennt_auch(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    assert c.post("/system/gmail/client/entfernen", data={"passwort": PASSWORT}).status_code == 303
+    assert list((tmp_path / "geheim").iterdir()) == []
+
+
+def test_suche_einstellen(c: TestClient, tmp_path: Path) -> None:
+    assert c.post("/system/gmail/suche", data={"suche": "a\nb"}).status_code == 400
+    assert (
+        c.post("/system/gmail/suche", data={"suche": " from:hotel.example has:attachment "}).status_code
+        == 303
+    )
+    db = verbinde(tmp_path / "daten")
+    try:
+        assert lade_einstellung(db, "gmail_suche") == "from:hotel.example has:attachment"
+    finally:
+        db.close()
+    _verbunden(c, tmp_path)
+    c.get("/gmail")
+    suche = [u for u in _google(c).anfragen if "/messages?" in u][-1]
+    assert (
+        dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(suche).query))["q"]
+        == "from:hotel.example has:attachment"
+    )
+    c.post("/system/gmail/suche", data={"zuruecksetzen": "1"})
+    assert gmail.STANDARD_SUCHE.split()[0] in c.get("/system").text

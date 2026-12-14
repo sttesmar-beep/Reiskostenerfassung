@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from reisekosten import belege, drive_routen, pwa, routen, seiten, system_routen
+from reisekosten import belege, drive_routen, gmail_routen, pwa, routen, seiten, system_routen
 from reisekosten.app import innere_app
 from tests.hilfen import anmelden, client, erzeuge_app, mit_konto
 from tests.testdaten import GEMEINE_TEXTE
@@ -85,16 +85,26 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{jahr}", "2026")
             .replace("{entwurf_id}", "1")
             .replace("{datei_id}", "datei_id-123456")
-            .replace("{montag}", "2026-09-28"),
+            .replace("{montag}", "2026-09-28")
+            .replace("{anhang_id}", "0123456789abcdef:1"),
         )
-        for r in [*routen.router.routes, *drive_routen.router.routes, *system_routen.router.routes]
+        for r in [
+            *routen.router.routes,
+            *drive_routen.router.routes,
+            *system_routen.router.routes,
+            *gmail_routen.router.routes,
+        ]
         if isinstance(r, APIRoute)
         for methode in sorted(r.methods or ())
     ]
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 37  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 50  # neue Route? Hier bewusst erhöhen.
+    # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
+    assert [
+        (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)
+    ] == [(["GET"], "/gmail/rueckruf")]
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
