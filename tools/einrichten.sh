@@ -13,6 +13,16 @@ chmod -R go-w "$PROGRAMM"
 install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$DATEN"
 install -d -m 700 -o root -g root "$SICHERUNGEN" "$PROTOKOLLE"
 
+# Update aus der App: anfrage/ schreibt nur die App (root löscht dort nur), status/ schreibt nur root
+install -d -m 755 -o root -g root "$STEUERUNG" "$STATUS"
+install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$ANFRAGE"
+for einheit in "$PROGRAMM"/deploy/systemd/reisekosten-*; do
+    install -m 644 -o root -g root "$einheit" /etc/systemd/system/
+done
+systemctl daemon-reload
+systemctl enable --now reisekosten-update.path reisekosten-pruefen.path reisekosten-pruefen.timer
+meldung "Update aus der App eingerichtet (systemd: reisekosten-update.path, reisekosten-pruefen.path/.timer)"
+
 if [[ ! -f /etc/reisekosten.env ]]; then
     install -m 600 -o root -g root "$PROGRAMM/.env.beispiel" /etc/reisekosten.env
     meldung "/etc/reisekosten.env angelegt (aus .env.beispiel)"
@@ -26,4 +36,4 @@ cat >/etc/cron.d/reisekosten <<CRON
 CRON
 chmod 644 /etc/cron.d/reisekosten
 meldung "Zeitplan eingerichtet: /etc/cron.d/reisekosten"
-meldung "Einrichtung fertig. Weiter mit: $PROGRAMM/tools/update.sh --erzwingen"
+meldung "Einrichtung fertig. Bei der Ersteinrichtung weiter mit: $PROGRAMM/tools/update.sh --erzwingen"

@@ -6,6 +6,7 @@ Der Service Worker speichert nur statische Dateien – nie Seiten mit Reisedaten
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import zlib
@@ -14,11 +15,11 @@ from functools import cache
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
+from reisekosten.seiten import statische_datei
 from reisekosten.web import pfad
 
 router = APIRouter()
 
-VERSION = "1"
 AKZENT = (0x0B, 0x5C, 0xAD)
 
 
@@ -68,9 +69,16 @@ self.addEventListener("fetch", (e) => {
 """
 
 
+@cache
+def statisch_version() -> str:
+    """Kurzer Hash über die zwischengespeicherten Dateien: ändert sich eine, lädt die App sie neu."""
+    inhalt = "".join(statische_datei(name) for name in ("stil.css", "app.js"))
+    return hashlib.sha256(inhalt.encode("utf-8")).hexdigest()[:12]
+
+
 @router.get("/sw.js")
 def service_worker(request: Request) -> Response:
-    inhalt = SERVICE_WORKER % {"version": VERSION, "basis": pfad(request, "")}
+    inhalt = SERVICE_WORKER % {"version": statisch_version(), "basis": pfad(request, "")}
     return Response(inhalt, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 

@@ -108,6 +108,50 @@ Probe für die Abnahme (absichtlich fehlschlagend, erwartet: „Rücksprung abge
 REISEKOSTEN_URL=https://srv1454264.hstgr.cloud/gibt-es-nicht /opt/reisekosten/tools/update.sh --erzwingen
 ```
 
+## Update aus der App (Seite „System“)
+Die App startet nichts selbst: Sie legt nach erneuter Passworteingabe nur die leere Datei
+`/srv/reisekosten/steuerung/anfrage/update` ab. systemd (`reisekosten-update.path`) startet daraufhin als root
+`tools/anfrage.sh update`, das die Datei löscht und **dasselbe** `update.sh` wie oben ausführt (Tests, Prüfung,
+Sicherung, Rücksprung). Fortschritt und Protokoll des Laufs schreibt `update.sh` nach
+`/srv/reisekosten/steuerung/status/` (gehört root; im Container nur lesbar). „Update verfügbar“ ermittelt
+`tools/pruefe-update.sh` (nur `git fetch`, kein Checkout) alle 6 Stunden (`reisekosten-pruefen.timer`) und auf
+Knopfdruck („Jetzt nach Updates suchen“).
+
+Einmalige Einrichtung, **in dieser Reihenfolge** (als root):
+1. Neuen Stand wie bisher einspielen (bringt Skripte, systemd-Dateien und die neuen Mounts mit):
+```bash
+/opt/reisekosten/tools/update.sh
+```
+2. Ordner mit den richtigen Besitzern anlegen und systemd einrichten (wiederholbar, überschreibt keine Daten):
+```bash
+/opt/reisekosten/tools/einrichten.sh
+```
+3. Prüfen:
+```bash
+systemctl list-timers reisekosten-pruefen.timer --no-pager
+```
+```bash
+systemctl status reisekosten-update.path reisekosten-pruefen.path --no-pager
+```
+```bash
+ls -ld /srv/reisekosten/steuerung/anfrage /srv/reisekosten/steuerung/status
+```
+Erwartet: beide `.path` „active (waiting)“, Timer mit nächstem Termin, `anfrage` gehört 10001 (drwx------),
+`status` gehört root (drwxr-xr-x). Danach in der App „System → Jetzt nach Updates suchen“; nach einigen Sekunden
+neu laden – „zuletzt geprüft“ erscheint.
+
+Wenn etwas hängt:
+```bash
+journalctl -u reisekosten-update.service -n 50 --no-pager
+```
+```bash
+tail -n 30 /var/log/reisekosten/update.log
+```
+Abschalten (Update dann nur noch per Befehl):
+```bash
+systemctl disable --now reisekosten-update.path reisekosten-pruefen.path reisekosten-pruefen.timer
+```
+
 ## Sicherung
 Sofort sichern:
 ```bash

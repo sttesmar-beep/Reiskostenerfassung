@@ -11,6 +11,11 @@ BRANCH="${REISEKOSTEN_BRANCH:-claude/bold-galileo-o7494y}"
 CONTAINER="reisekosten"
 APP_UID="${REISEKOSTEN_APP_UID:-10001}"
 SICHERUNGEN_BEHALTEN="${REISEKOSTEN_SICHERUNGEN_BEHALTEN:-30}"
+# Austausch mit der App: anfrage/ (App schreibt, root löscht nur), status/ (root schreibt, App liest nur)
+STEUERUNG="${REISEKOSTEN_STEUERUNG:-/srv/reisekosten/steuerung}"
+ANFRAGE="$STEUERUNG/anfrage"
+STATUS="$STEUERUNG/status"
+SPERRE="${REISEKOSTEN_SPERRE:-/run/reisekosten-update.lock}"
 COMPOSE=(docker compose -f "$PROGRAMM/deploy/docker-compose.yml")
 
 mkdir -p "$PROTOKOLLE"
@@ -41,3 +46,11 @@ schema_version() {
         "import sqlite3; print(sqlite3.connect('/daten/reisekosten.sqlite3').execute('PRAGMA user_version').fetchone()[0])"
 }
 
+
+# Datei für die App atomar ersetzen (Inhalt von stdin); Fehler stören den Betrieb nie.
+status_datei() {
+    local name="$1" tmp
+    mkdir -p "$STATUS" 2>/dev/null || return 0
+    tmp="$(mktemp "$STATUS/.$name.XXXXXX" 2>/dev/null)" || return 0
+    cat >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$STATUS/$name" || rm -f "$tmp"
+}

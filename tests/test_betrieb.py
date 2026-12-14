@@ -43,3 +43,33 @@ def test_app_laeuft_nicht_als_root() -> None:
     teile = re.split(r"^FROM \S+ AS app$", DOCKERFILE.read_text("utf-8"), maxsplit=1, flags=re.M)
     assert len(teile) == 2, "Ziel „app“ fehlt im Dockerfile"
     assert "USER 10001" in teile[1].splitlines()
+
+
+# --- Update aus der App ---------------------------------------------------------------------------------
+
+SYSTEMD = WURZEL / "deploy" / "systemd"
+
+
+def test_container_darf_status_nur_lesen() -> None:
+    text = COMPOSE.read_text("utf-8")
+    assert "- /srv/reisekosten/steuerung/status:/steuerung/status:ro" in text
+    assert "- /srv/reisekosten/steuerung/anfrage:/steuerung/anfrage\n" in text
+    assert "docker.sock" not in text  # die App bekommt nie Zugriff auf Docker
+
+
+def test_systemd_startet_nur_feste_befehle() -> None:
+    dienste = sorted(SYSTEMD.glob("*.service"))
+    assert [d.name for d in dienste] == ["reisekosten-pruefen.service", "reisekosten-update.service"]
+    for dienst in dienste:
+        befehle = [z for z in dienst.read_text("utf-8").splitlines() if z.startswith("ExecStart")]
+        art = dienst.name.removeprefix("reisekosten-").removesuffix(".service")
+        assert befehle == [f"ExecStart=/opt/reisekosten/tools/anfrage.sh {art}"]
+    for pfad in SYSTEMD.glob("*.path"):
+        art = pfad.name.removeprefix("reisekosten-").removesuffix(".path")
+        assert f"PathExists=/srv/reisekosten/steuerung/anfrage/{art}\n" in pfad.read_text("utf-8")
+
+
+def test_einrichtung_setzt_besitzer_der_austauschordner() -> None:
+    text = (WURZEL / "tools" / "einrichten.sh").read_text("utf-8")
+    assert 'install -d -m 755 -o root -g root "$STEUERUNG" "$STATUS"' in text
+    assert 'install -d -m 700 -o "$APP_UID" -g "$APP_UID" "$ANFRAGE"' in text

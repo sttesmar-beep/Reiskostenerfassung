@@ -83,6 +83,21 @@ def setze_passwort(db: sqlite3.Connection, name: str, passwort: str) -> None:
 def melde_an(db: sqlite3.Connection, name: str, passwort: str, uhr: Uhr = jetzt_utc) -> str:
     """Prüft Name und Passwort; gibt bei Erfolg ein neues Sitzungs-Token zurück."""
     jetzt = uhr()
+    benutzer_id = pruefe_passwort(db, name, passwort, uhr)
+    db.execute("DELETE FROM sitzung WHERE ablauf <= ?", (jetzt.isoformat(),))
+    token = secrets.token_urlsafe(32)
+    db.execute(
+        "INSERT INTO sitzung (token_hash, benutzer_id, erstellt, ablauf) VALUES (?, ?, ?, ?)",
+        (_token_hash(token), benutzer_id, jetzt.isoformat(), (jetzt + SITZUNGSDAUER).isoformat()),
+    )
+    log.info("Anmeldung erfolgreich (id %s)", benutzer_id)
+    return token
+
+
+def pruefe_passwort(db: sqlite3.Connection, name: str, passwort: str, uhr: Uhr = jetzt_utc) -> int:
+    """Prüft Name und Passwort (mit Fehlversuchen und Sperre), ohne eine Sitzung anzulegen – auch für die
+    erneute Bestätigung heikler Aktionen. Gibt die Benutzer-ID zurück."""
+    jetzt = uhr()
     zeile = db.execute(
         "SELECT id, passwort_hash, fehlversuche, gesperrt_bis FROM benutzer WHERE name = ?", (name.strip(),)
     ).fetchone()
@@ -114,14 +129,7 @@ def melde_an(db: sqlite3.Connection, name: str, passwort: str, uhr: Uhr = jetzt_
             "UPDATE benutzer SET passwort_hash = ? WHERE id = ?", (_hasher.hash(passwort), zeile["id"])
         )
     db.execute("UPDATE benutzer SET fehlversuche = 0, gesperrt_bis = NULL WHERE id = ?", (zeile["id"],))
-    db.execute("DELETE FROM sitzung WHERE ablauf <= ?", (jetzt.isoformat(),))
-    token = secrets.token_urlsafe(32)
-    db.execute(
-        "INSERT INTO sitzung (token_hash, benutzer_id, erstellt, ablauf) VALUES (?, ?, ?, ?)",
-        (_token_hash(token), zeile["id"], jetzt.isoformat(), (jetzt + SITZUNGSDAUER).isoformat()),
-    )
-    log.info("Anmeldung erfolgreich (id %s)", zeile["id"])
-    return token
+    return int(zeile["id"])
 
 
 def benutzer_zur_sitzung(db: sqlite3.Connection, token: str | None, uhr: Uhr = jetzt_utc) -> Benutzer | None:

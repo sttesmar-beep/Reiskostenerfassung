@@ -1,0 +1,10 @@
+# Reisekosten: „Jetzt nach Updates suchen“ aus der App.
+[Unit]
+Description=Reisekosten: Prüf-Anfrage aus der App
+
+[Path]
+PathExists=/srv/reisekosten/steuerung/anfrage/pruefen
+Unit=reisekosten-pruefen.service
+
+[Install]
+WantedBy=multi-user.target

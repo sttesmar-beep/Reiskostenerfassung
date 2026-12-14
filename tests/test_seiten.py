@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from reisekosten import belege, drive_routen, pwa, routen
+from reisekosten import belege, drive_routen, pwa, routen, seiten, system_routen
 from reisekosten.app import innere_app
 from tests.hilfen import anmelden, client, erzeuge_app, mit_konto
 from tests.testdaten import GEMEINE_TEXTE
@@ -87,14 +87,14 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{datei_id}", "datei_id-123456")
             .replace("{montag}", "2026-09-28"),
         )
-        for r in [*routen.router.routes, *drive_routen.router.routes]
+        for r in [*routen.router.routes, *drive_routen.router.routes, *system_routen.router.routes]
         if isinstance(r, APIRoute)
         for methode in sorted(r.methods or ())
     ]
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 33  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 37  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
@@ -549,3 +549,18 @@ def test_planung_kalenderansicht(c: TestClient) -> None:
     assert 'class="tag heute sp-0"' in text  # Mo 14.12.2026
     assert c.get("/planung?ansicht=liste").status_code == 200
     assert c.get("/planung?ansicht=karte").status_code == 404
+
+
+def test_service_worker_version_folgt_den_statischen_dateien(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Sonst behält die installierte App nach einem Update alte CSS/JS-Dateien (Cache-first)."""
+    c = client(app)
+    vorher = c.get("/sw.js").text
+    assert vorher == c.get("/sw.js").text  # stabil, solange sich nichts ändert
+    original = seiten.statische_datei
+    monkeypatch.setattr(pwa, "statische_datei", lambda name: original(name) + "/* geändert */")
+    pwa.statisch_version.cache_clear()
+    nachher = c.get("/sw.js").text
+    pwa.statisch_version.cache_clear()
+    assert vorher != nachher

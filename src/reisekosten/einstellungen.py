@@ -25,6 +25,8 @@ class Einstellungen:
     cookie_secure: bool = True
     drive_schluessel: Path | None = None  # Schlüsseldatei des Dienstkontos (außerhalb des Repositorys)
     drive_ordner: str = ""  # ID des freigegebenen Drive-Ordners
+    steuerung: Path | None = None  # Austausch mit dem Server für Updates (anfrage/, status/); None = aus
+    version: str = ""  # laufender Stand (Commit), vom Update-Befehl gesetzt
 
 
 def _normalisiere_praefix(wert: str) -> str:
@@ -50,4 +52,6 @@ def lade_einstellungen(umgebung: Mapping[str, str] | None = None) -> Einstellung
         cookie_secure=env.get("REISEKOSTEN_COOKIE_SECURE", "1").strip() != "0",
         drive_schluessel=Path(s) if (s := env.get("REISEKOSTEN_DRIVE_SCHLUESSEL", "").strip()) else None,
         drive_ordner=env.get("REISEKOSTEN_DRIVE_ORDNER", "").strip(),
+        steuerung=Path(s) if (s := env.get("REISEKOSTEN_STEUERUNG", "").strip()) else None,
+        version=env.get("REISEKOSTEN_VERSION", "").strip(),
     )

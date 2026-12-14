@@ -20,7 +20,7 @@
   {%- if not export and aktiv is defined and aktiv %}
   <nav class="haupt" aria-label="Hauptmenü">
     <ul>
-      {%- for ziel, vorlage, text in [("/", "start.html", "Übersicht"), ("/planung", "planung.html", "Planung"), ("/aufenthalte/neu", "aufenthalt.html", "Neue Woche"), ("/kosten", "kosten.html", "Kosten"), ("/bahncard", "bahncard.html", "BahnCard"), ("/drive", "drive.html", "Drive"), ("/grunddaten", "grunddaten.html", "Grunddaten")] %}
+      {%- for ziel, vorlage, text in [("/", "start.html", "Übersicht"), ("/planung", "planung.html", "Planung"), ("/aufenthalte/neu", "aufenthalt.html", "Neue Woche"), ("/kosten", "kosten.html", "Kosten"), ("/bahncard", "bahncard.html", "BahnCard"), ("/drive", "drive.html", "Drive"), ("/grunddaten", "grunddaten.html", "Grunddaten"), ("/system", "system.html", "System")] %}
       <li><a href="{{ basis }}{{ ziel }}"{% if aktiv == vorlage %} aria-current="page"{% endif %}>{{ text }}</a></li>
       {%- endfor %}
     </ul>

@@ -1,0 +1,8 @@
+# Läuft als root (Docker); anfrage.sh entfernt zuerst die Anfrage-Datei und startet tools/update.sh.
+[Unit]
+Description=Reisekosten: Update (aus der App angefordert)
+
+[Service]
+Type=oneshot
+ExecStart=/opt/reisekosten/tools/anfrage.sh update
+TimeoutStartSec=45min

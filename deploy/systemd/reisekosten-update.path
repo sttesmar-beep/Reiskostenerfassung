@@ -1,0 +1,10 @@
+# Reisekosten: startet das Update, sobald die App die Anfrage-Datei ablegt (Seite „System“).
+[Unit]
+Description=Reisekosten: Update-Anfrage aus der App
+
+[Path]
+PathExists=/srv/reisekosten/steuerung/anfrage/update
+Unit=reisekosten-update.service
+
+[Install]
+WantedBy=multi-user.target

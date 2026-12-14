@@ -1,0 +1,8 @@
+# Prüft nur lesend (git fetch), ob eine neue Version bereitliegt; Ergebnis für die App in status/.
+[Unit]
+Description=Reisekosten: nach neuer Version suchen
+
+[Service]
+Type=oneshot
+ExecStart=/opt/reisekosten/tools/anfrage.sh pruefen
+TimeoutStartSec=5min

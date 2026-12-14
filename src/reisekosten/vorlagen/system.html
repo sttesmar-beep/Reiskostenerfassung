@@ -1,0 +1,63 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>System</h1>
+<p>Laufende Version: <strong>{{ version or "unbekannt" }}</strong></p>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+
+{% if not eingerichtet %}
+<p class="hinweis">Updates aus der App sind auf diesem Server nicht eingerichtet. Einrichtung: <code>docs/betrieb.md</code>, Abschnitt „Update aus der App“.</p>
+{% else %}
+
+<section id="verfuegbar">
+<h2>Neue Version</h2>
+{% if verfuegbar and verfuegbar.neu_verfuegbar %}
+<div class="hinweis"><strong>Update verfügbar: {{ verfuegbar.neu[:7] }}</strong>
+  {%- if verfuegbar.aenderungen %} – {{ verfuegbar.aenderungen | length }} Änderung(en):
+  <ul>{% for a in verfuegbar.aenderungen %}<li>{{ a }}</li>{% endfor %}</ul>
+  {%- endif %}
+</div>
+{% elif verfuegbar %}
+<p>Du hast die neueste Version.</p>
+{% else %}
+<p class="gedaempft">Noch nicht geprüft.</p>
+{% endif %}
+<form method="post" action="{{ basis }}/system/pruefen" class="zeile">
+  <button type="submit" class="leise">Jetzt nach Updates suchen</button>
+  {% if verfuegbar and verfuegbar.geprueft %}<small class="gedaempft">zuletzt geprüft: {{ verfuegbar.geprueft[:16] | replace("T", " ") }}</small>{% endif %}
+</form>
+<p class="gedaempft"><small>Der Server prüft zusätzlich alle 6 Stunden. Nach „Jetzt suchen“ die Seite nach einigen Sekunden neu laden.</small></p>
+</section>
+
+<section id="fortschritt" data-update-status="{{ basis }}/system/status" data-zustand="{{ update.zustand }}" data-version="{{ version }}">
+<h2>Update</h2>
+<p class="update-text"><strong data-feld="zustand">
+  {%- if update.zustand == "angefordert" %}Angefordert – wartet auf den Start auf dem Server …
+  {%- elif update.zustand == "laeuft" %}Läuft: {{ update.text }}
+  {%- elif update.zustand == "erfolgreich" %}Letztes Update erfolgreich{% if update.ende %} ({{ update.ende[:16] | replace("T", " ") }}){% endif %}
+  {%- elif update.zustand == "aktuell" %}Zuletzt geprüft: schon aktuell
+  {%- elif update.zustand == "fehlgeschlagen" %}Letztes Update fehlgeschlagen – alter Stand läuft weiter
+  {%- else %}Noch kein Update aus der App gestartet{% endif %}</strong></p>
+<p role="alert" data-feld="grund"{% if not update.grund or update.zustand not in ("fehlgeschlagen", "laeuft") %} hidden{% endif %}>Grund: {{ update.grund }}</p>
+<p class="hinweis" data-feld="veraltet"{% if not update.veraltet %} hidden{% endif %}>Das Update läuft ungewöhnlich lange – auf dem Server nachsehen: <code>tail -n 30 /var/log/reisekosten/update.log</code></p>
+<progress max="{{ update.schritte }}" value="{{ update.schritt if update.zustand != 'aktuell' else update.schritte }}" data-feld="balken">{{ update.schritt }} / {{ update.schritte }}</progress>
+<ol class="schritte">
+  {%- for s in schritte %}
+  <li data-schritt="{{ loop.index }}" class="{% if update.zustand in ('erfolgreich',) or loop.index < update.schritt %}erledigt{% elif loop.index == update.schritt and update.zustand == 'laeuft' %}aktiv{% elif loop.index == update.schritt and update.zustand == 'fehlgeschlagen' %}fehler{% endif %}">{{ s }}</li>
+  {%- endfor %}
+</ol>
+<details{% if update.laeuft %} open{% endif %}>
+  <summary>Protokoll</summary>
+  <pre class="protokoll" data-feld="protokoll">{% for z in update.protokoll %}{{ z }}
+{% endfor %}</pre>
+</details>
+
+{% if not update.laeuft %}
+<form method="post" action="{{ basis }}/system/update" class="zeile" data-rueckfrage="Update jetzt starten? Die App ist dabei kurz nicht erreichbar.">
+  <label>Passwort zur Bestätigung <input type="password" name="passwort" autocomplete="current-password" required></label>
+  <button type="submit">Update starten</button>
+</form>
+<p class="gedaempft"><small>Ablauf wie beim Befehl auf dem Server: Tests, Prüfung mit echten Daten, Sicherung, Umschalten; bei jedem Fehler automatischer Rücksprung.</small></p>
+{% endif %}
+</section>
+{% endif %}
+{% endblock %}

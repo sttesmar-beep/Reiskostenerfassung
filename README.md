@@ -37,6 +37,8 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 | `REISEKOSTEN_PFAD_PRAEFIX` | `/reisekosten` | Unterpfad hinter Traefik |
 | `REISEKOSTEN_LOGLEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR |
 | `REISEKOSTEN_COOKIE_SECURE` | `1` | `0` nur lokal ohne HTTPS |
+| `REISEKOSTEN_STEUERUNG` | – | Ordner für Update-Anfrage und -Status (im Container `/steuerung`); leer = aus |
+| `REISEKOSTEN_VERSION` | – | laufender Stand (setzt der Update-Befehl) |
 | `REISEKOSTEN_HOST` / `REISEKOSTEN_PORT` | `127.0.0.1` / `8000` | Adresse des Servers (im Container `0.0.0.0`) |
 
 ## Bedienung
@@ -59,7 +61,9 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Fehlende Woche direkt anlegen (Tage und Zeiten wie zuletzt) oder als „Frei“ mit Grund markieren, auch im Voraus.
 5. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 6. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
-7. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
+7. **System**: laufende Version, „Update verfügbar“ mit Änderungen, Update starten (Passwort) mit Fortschritt
+   (Einrichtung: `docs/betrieb.md`, „Update aus der App“).
+8. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
 
 ## Aufbau
 | Bereich | Ordner/Dateien |
