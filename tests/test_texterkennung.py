@@ -39,8 +39,9 @@ def test_programme_installiert() -> None:
     assert "deu" in sprachen.stdout.split()
 
 
-def test_foto_wird_gelesen() -> None:
-    v = lies_datei(rechnungen.foto_png(DESIGN), "image/png")
+@pytest.mark.parametrize("dpi", [200, 300])  # 200 dpi: „7 90,12“ wird zu „790,12“ (wie auf dem Server)
+def test_foto_wird_gelesen(dpi: int) -> None:
+    v = lies_datei(rechnungen._seitenbild(DESIGN, "png", dpi), "image/png")
     assert _arten(v) == {P.UEBERNACHTUNG: D("90.12")}
     assert (v.anreise, v.abreise) == (date(2026, 11, 3), date(2026, 11, 5))
     assert "Texterkennung" in v.hinweise[0]

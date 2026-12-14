@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from reisekosten.berechnung import Positionsart as P
-from reisekosten.rechnung import lies_rechnung, text_aus_pdf
+from reisekosten.rechnung import Vorschlag, lies_rechnung, text_aus_pdf
 from tests import rechnungen
 from tests.hilfen import anmelden, client, erzeuge_app, mit_konto
 from tests.testdaten import GEMEINE_TEXTE
@@ -61,6 +61,7 @@ def test_inkl_fruehstueck_parken_minibar_jahreswechsel() -> None:  # UK-01, UK-0
     hinweise = " ".join(v.hinweise)
     assert "Minibar" in hinweise  # privat, nicht übernommen
     assert "Differenz 12,50" in hinweise
+    assert "bitte prüfen." in hinweise  # Satzende bleibt ein Punkt
 
 
 @pytest.mark.parametrize("text", ["", "   \n\n", "Nur Werbung ohne Zahlen", *GEMEINE_TEXTE])
@@ -259,3 +260,38 @@ def test_paketpreis_aufschluesselung_und_tourismusbeitrag() -> None:  # UK-02, U
     assert any("Paketpreis" in h and "85,70" in h for h in v.hinweise)
     assert v.hotel == ""  # Zeile mit Straße ist keine Hotelangabe
     assert (v.anreise, v.abreise) == (date(2026, 10, 13), date(2026, 10, 15))
+
+
+def test_texterkennung_ziffer_aus_nachbarspalte_wird_korrigiert() -> None:
+    text = "Bliss Design Hotel\nÜbernachtung 790,12 €\nGesamt: 90,12 €\n"
+    v = lies_rechnung(text, texterkennung=True)
+    assert _arten_von(v) == {P.UEBERNACHTUNG: D("90.12")}
+    assert any("790,12 vermutlich falsch gelesen" in h and h.endswith("prüfen.") for h in v.hinweise)
+    assert not any("Differenz" in h for h in v.hinweise)
+
+
+def test_texterkennung_korrektur_bei_mehreren_positionen() -> None:
+    text = "Muster Hotel\nÜbernachtung 766,95 €\nCity Tax 6,00 €\nGesamtbetrag 72,95 €\n"
+    v = lies_rechnung(text, texterkennung=True)
+    assert _arten_von(v) == {P.UEBERNACHTUNG: D("66.95"), P.CITY_TAX: D("6.00")}
+    assert v.summe == v.gesamt
+
+
+@pytest.mark.parametrize(
+    ("text", "texterkennung"),
+    [
+        ("Muster Hotel\nÜbernachtung 790,12 €\nGesamt: 90,12 €\n", False),  # PDF-Text: nie ändern
+        ("Muster Hotel\nÜbernachtung 795,12 €\nGesamt: 90,12 €\n", True),  # Ziffern passen nicht
+        ("Muster Hotel\nÜbernachtung 90,12 €\nGesamt: 790,12 €\n", True),  # zu klein: nie erhöhen
+        ("Muster Hotel\nÜbernachtung 790,12 €\n", True),  # kein Gesamtbetrag
+    ],
+)
+def test_texterkennung_keine_korrektur_ohne_eindeutigen_fall(text: str, texterkennung: bool) -> None:
+    v = lies_rechnung(text, texterkennung=texterkennung)
+    vorher = lies_rechnung(text)
+    assert _arten_von(v) == _arten_von(vorher)
+    assert not any("vermutlich falsch gelesen" in h for h in v.hinweise)
+
+
+def _arten_von(v: Vorschlag) -> dict[P, D]:
+    return {p.art: p.betrag for p in v.positionen}

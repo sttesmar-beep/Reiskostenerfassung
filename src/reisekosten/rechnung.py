@@ -176,7 +176,7 @@ def lies_datei(inhalt: bytes, mime: str) -> Vorschlag:
             "Kein lesbarer Text und keine Texterkennung auf diesem Server – bitte von Hand ausfüllen."
         )
         return v
-    v = lies_rechnung(texterkennung.text_erkennen(inhalt, mime))
+    v = lies_rechnung(texterkennung.text_erkennen(inhalt, mime), texterkennung=True)
     if not v.leer:
         v.hinweise.insert(0, "Per Texterkennung gelesen – Beträge und Daten besonders sorgfältig prüfen.")
     return v
@@ -260,7 +260,7 @@ def _zeitraum(text: str) -> tuple[date, date] | None:
     return von, bis
 
 
-def lies_rechnung(text: str) -> Vorschlag:
+def lies_rechnung(text: str, *, texterkennung: bool = False) -> Vorschlag:
     v = Vorschlag()
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     if not zeilen:
@@ -325,13 +325,15 @@ def lies_rechnung(text: str) -> Vorschlag:
 
     v.positionen = _zusammenfassen(v.positionen)
     _ersatz_uebernachtung(v, zeilen)
+    if texterkennung:
+        _ziffer_aus_nachbarspalte(v)
     if not v.positionen:
         v.hinweise.append("Keine Kostenpositionen erkannt – bitte von Hand erfassen.")
     if v.gesamt is not None and v.positionen and v.summe != v.gesamt:
         differenz = v.gesamt - v.summe
         v.hinweise.append(
-            f"Erkannte Positionen ergeben {v.summe:.2f} €, Rechnungsbetrag {v.gesamt:.2f} € "
-            f"(Differenz {differenz:.2f} €) – bitte prüfen.".replace(".", ",")
+            f"Erkannte Positionen ergeben {_de(v.summe)} €, Rechnungsbetrag {_de(v.gesamt)} € "
+            f"(Differenz {_de(differenz)} €) – bitte prüfen."
         )
     if v.personen and v.personen > 1:
         v.hinweise.append(f"Rechnung für {v.personen} Personen – nur Einzelzimmerkosten ansetzen (UK-04).")
@@ -347,6 +349,29 @@ def lies_rechnung(text: str) -> Vorschlag:
     if not (v.anreise and v.abreise):
         v.hinweise.append("An- und Abreisedatum nicht erkannt.")
     return v
+
+
+def _de(betrag: Decimal) -> str:
+    return f"{betrag:.2f}".replace(".", ",")
+
+
+def _ziffer_aus_nachbarspalte(v: Vorschlag) -> None:
+    """Texterkennung: „7 90,12“ (MwSt-Spalte, Betrag) wird oft zu „790,12“ verschmolzen.
+
+    Passen die Positionen nicht zum Rechnungsbetrag und ergibt eine Position ohne ihre führenden Ziffern
+    genau den fehlenden Betrag, wird sie verkleinert – nur einmal, nie vergrößert, immer mit Hinweis.
+    """
+    if v.gesamt is None or v.gesamt <= 0 or v.summe == v.gesamt:
+        return
+    for i, p in enumerate(v.positionen):
+        soll = v.gesamt - (v.summe - p.betrag)
+        if 0 < soll < p.betrag and f"{p.betrag:.2f}".endswith(f"{soll:.2f}"):
+            v.positionen[i] = replace(p, betrag=soll)
+            v.hinweise.append(
+                f"{_de(p.betrag)} vermutlich falsch gelesen (Ziffer aus der Nachbarspalte?) – {_de(soll)} "
+                "passend zum Rechnungsbetrag übernommen, bitte prüfen."
+            )
+            return
 
 
 def _ersatz_uebernachtung(v: Vorschlag, zeilen: list[str]) -> None:
