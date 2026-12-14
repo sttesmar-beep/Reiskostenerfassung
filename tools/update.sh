@@ -3,11 +3,20 @@
 # Prüfung mit Kopie der echten Daten → Sicherung → Umschalten → Gesundheitsprüfung über HTTPS.
 # Bei jedem Fehler automatischer Rücksprung auf den alten Stand. Protokoll: /var/log/reisekosten/update.log
 # Aufruf: /opt/reisekosten/tools/update.sh [--erzwingen]
-source "$(dirname "$(readlink -f "$0")")/gemeinsam.sh"
 
-exec 9>/run/reisekosten-update.lock
+# Mit einer Kopie arbeiten: das Update holt einen neuen Stand in den Ordner, aus dem dieses Skript stammt.
+if [[ -z "${REISEKOSTEN_UPDATE_KOPIE:-}" ]]; then
+    kopie="$(mktemp -d)"
+    cp "$(dirname "$(readlink -f "$0")")"/{update.sh,gemeinsam.sh} "$kopie/"
+    REISEKOSTEN_UPDATE_KOPIE="$kopie" exec bash "$kopie/update.sh" "$@"
+fi
+source "$REISEKOSTEN_UPDATE_KOPIE/gemeinsam.sh"
+
+exec 9>"${REISEKOSTEN_SPERRE:-/run/reisekosten-update.lock}"
 flock -n 9 || { echo "Ein Update läuft bereits." >&2; exit 1; }
-exec > >(tee -a "$PROTOKOLLE/update.log") 2>&1
+# tee ignoriert Strg+C, damit der Rücksprung noch protokolliert werden kann.
+exec > >(trap '' INT TERM; exec tee -a "$PROTOKOLLE/update.log") 2>&1
+https_versuche="${REISEKOSTEN_HTTPS_VERSUCHE:-15}"
 
 erzwingen="${1:-}"
 cd "$PROGRAMM"
@@ -18,6 +27,7 @@ sicherung=""
 
 ruecksprung() {
     local grund="$1"
+    trap - ERR INT TERM
     meldung "FEHLER in Phase '$phase': $grund – Rücksprung"
     cd "$PROGRAMM"
     git checkout --quiet --detach "$alt_commit" || meldung "WARNUNG: git-Rücksprung fehlgeschlagen"
@@ -37,15 +47,18 @@ ruecksprung() {
     fi
     benachrichtige "Update fehlgeschlagen ($grund), alter Stand ${alt_version:-keiner} läuft"
     meldung "Rücksprung abgeschlossen. Laufende Version: $(laufende_version)"
+    rm -rf "$REISEKOSTEN_UPDATE_KOPIE"
     exit 1
 }
 trap 'ruecksprung "Befehl in Zeile $LINENO fehlgeschlagen"' ERR
+trap 'ruecksprung "abgebrochen (Strg+C oder Signal)"' INT TERM
 
 meldung "=== Update startet (läuft: ${alt_version:-nichts}, Commit $alt_commit)"
 git fetch --quiet origin "$BRANCH"
 neu="$(git rev-parse FETCH_HEAD)"
 if [[ "$neu" == "$alt_version" && "$erzwingen" != "--erzwingen" ]]; then
     meldung "Schon aktuell ($neu). Nichts zu tun."
+    rm -rf "$REISEKOSTEN_UPDATE_KOPIE"
     exit 0
 fi
 git checkout --quiet --detach "$neu"
@@ -87,11 +100,13 @@ for _ in $(seq 1 30); do
 done
 [[ "$(docker inspect --format '{{.State.Health.Status}}' "$CONTAINER")" == "healthy" ]] \
     || ruecksprung "Container wird nicht gesund"
-for _ in $(seq 1 15); do curl -fsS --max-time 5 "$URL/gesundheit" >/dev/null && break; sleep 2; done
+meldung "Container gesund, warte auf Erreichbarkeit über HTTPS (bis $((https_versuche * 2)) s) ..."
+for _ in $(seq 1 "$https_versuche"); do curl -fs --max-time 5 "$URL/gesundheit" >/dev/null && break; sleep 2; done
 curl -fsS --max-time 5 "$URL/gesundheit" >/dev/null || ruecksprung "über HTTPS nicht erreichbar ($URL)"
-trap - ERR
+trap - ERR INT TERM
 
 docker image ls --format '{{.Repository}}:{{.Tag}} {{.CreatedAt}}' \
     | grep -E '^reisekosten(-pruefung)?:' | sort -k2 -r | awk 'NR>6 {print $1}' \
     | grep -v -e ":$neu\$" -e ":${alt_version:-none}\$" | xargs -r docker image rm >/dev/null || true
+rm -rf "$REISEKOSTEN_UPDATE_KOPIE"
 meldung "=== Update erfolgreich: $(git log -1 --format='%h %s') läuft unter $URL"

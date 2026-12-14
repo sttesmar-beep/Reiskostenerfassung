@@ -75,6 +75,13 @@ Ablauf: holen → Image mit Tests bauen → Tests im Container als Dienst-Benutz
 eine **Kopie** der echten Daten (inkl. Migration) → Sicherung `vor-update_*` → Umschalten → Prüfung des
 Containers und über HTTPS. Bei jedem Fehler automatischer Rücksprung (Code, Container und – falls die Datenbank
 schon migriert war – Daten). Sperre gegen Doppelstart, Protokoll in `update.log`.
+Dauer: 1–3 Minuten; die HTTPS-Prüfung wartet bis zu 30 Sekunden. Strg+C löst ebenfalls einen Rücksprung aus.
+Das Skript arbeitet mit einer Kopie von sich selbst, damit ein Update von `update.sh` den Lauf nicht stört.
+
+Probe für die Abnahme (absichtlich fehlschlagend, erwartet: „Rücksprung abgeschlossen“):
+```bash
+REISEKOSTEN_URL=https://srv1454264.hstgr.cloud/gibt-es-nicht /opt/reisekosten/tools/update.sh --erzwingen
+```
 
 ## Sicherung
 Sofort sichern:
