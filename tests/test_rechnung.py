@@ -295,3 +295,67 @@ def test_texterkennung_keine_korrektur_ohne_eindeutigen_fall(text: str, texterke
 
 def _arten_von(v: Vorschlag) -> dict[P, D]:
     return {p.art: p.betrag for p in v.positionen}
+
+
+WOCHE_DEZEMBER = {
+    "anreise": "2026-12-01T06:00", "abreise": "2026-12-03T20:00", "unterkunft": "Bliss Design Hotel",
+    "familienheimfahrt": "1", "gestellt_fruehstueck": "0", "gestellt_mittag_abend": "0",
+}  # fmt: skip
+
+
+def _woche(c: TestClient, daten: dict[str, str]) -> int:
+    antwort = c.post("/aufenthalte", data=daten)
+    assert antwort.status_code == 303, antwort.text
+    return int(antwort.headers["location"].rsplit("/", 1)[1])
+
+
+def test_extra_rechnung_zur_vorhandenen_woche(c: TestClient, tmp_path: Path) -> None:
+    woche = _woche(c, WOCHE_DEZEMBER)
+    _woche(c, WOCHE_DEZEMBER | {"anreise": "2026-12-08T06:00", "abreise": "2026-12-10T20:00"})
+    nr = _hochladen(c, rechnungen.NUR_CITY_TAX, "citytax.pdf")
+    seite = c.get(f"/entwuerfe/{nr}").text
+    assert "Passt zur vorhandenen Woche Di 01.12.2026 – Do 03.12.2026" in seite
+    assert f'<option value="{woche}" selected>' in seite
+    antwort = c.post(
+        f"/entwuerfe/{nr}/zu-woche",
+        data={"ziel_woche": str(woche), "pos_ok_0": "1", "pos_art_0": "city_tax", "pos_betrag_0": "4,00"},
+    )
+    assert antwort.status_code == 303
+    assert antwort.headers["location"].endswith(f"/aufenthalte/{woche}")
+    seite = c.get(f"/aufenthalte/{woche}").text
+    assert "4,00 €" in seite and "citytax.pdf" in seite
+    assert c.get(f"/entwuerfe/{nr}").status_code == 404
+    assert len(list((tmp_path / "belege").rglob("*.pdf"))) == 1
+
+
+@pytest.mark.parametrize("ziel", ["", "999", "abc"])
+def test_zu_woche_ohne_gueltige_woche_speichert_nichts(c: TestClient, ziel: str) -> None:
+    _woche(c, WOCHE_DEZEMBER)
+    nr = _hochladen(c, rechnungen.NUR_CITY_TAX)
+    daten = {"ziel_woche": ziel, "pos_ok_0": "1", "pos_art_0": "city_tax", "pos_betrag_0": "4,00"}
+    antwort = c.post(f"/entwuerfe/{nr}/zu-woche", data=daten)
+    assert antwort.status_code == 400
+    assert "Woche" in antwort.text
+    assert c.get(f"/entwuerfe/{nr}").status_code == 200  # Entwurf bleibt
+    assert "4,00 €" not in c.get("/aufenthalte/1").text
+
+
+def test_neue_woche_aus_extra_rechnung_wird_abgelehnt(c: TestClient) -> None:
+    _woche(c, WOCHE_DEZEMBER)
+    nr = _hochladen(c, rechnungen.NUR_CITY_TAX)
+    antwort = c.post("/aufenthalte", data=WOCHE_DEZEMBER | {"entwurf": str(nr)})
+    assert antwort.status_code == 400
+    assert "überschneidet sich" in antwort.text and "Zur Woche hinzufügen" in antwort.text
+
+
+def test_doppelte_rechnung_wird_erkannt(c: TestClient) -> None:
+    erste = _hochladen(c, rechnungen.NUR_CITY_TAX, "handy.pdf")
+    zweite = _hochladen(c, rechnungen.NUR_CITY_TAX, "aus-drive.pdf")
+    assert "Diese Datei wurde schon hochgeladen: „handy.pdf“" in c.get(f"/entwuerfe/{zweite}").text
+    assert "schon hochgeladen" not in c.get(f"/entwuerfe/{_hochladen(c, rechnungen.DESIGN)}").text
+    woche = _woche(c, WOCHE_DEZEMBER)
+    daten = {"ziel_woche": str(woche), "pos_ok_0": "1", "pos_art_0": "city_tax", "pos_betrag_0": "4,00"}
+    assert c.post(f"/entwuerfe/{erste}/zu-woche", data=daten).status_code == 303
+    seite = c.get(f"/entwuerfe/{zweite}").text
+    assert "liegt schon als Beleg bei der Woche Di 01.12.2026 – Do 03.12.2026" in seite
+    assert "Rechnung verwerfen" in seite  # Nutzer entscheidet: verwerfen oder trotzdem behalten

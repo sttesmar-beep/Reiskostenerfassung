@@ -93,6 +93,23 @@
     {% if zeilen %}{% include "_rechnungszeilen.html" %}{% else %}<p class="gedaempft">Keine Positionen erkannt – nach dem Anlegen von Hand ergänzen.</p>{% endif %}
   </div>
   {%- endif %}
+  {%- if entwurf and zielwochen %}
+  <div class="breit hinweis" id="zu-woche">
+    {%- for a, text in zielwochen if a.id == zielwoche %}
+    <p><strong>Passt zur vorhandenen Woche {{ text }}</strong> – z. B. eine Extra-Rechnung für die City Tax.
+      Dann nicht neu anlegen, sondern hier hinzufügen.</p>
+    {%- endfor %}
+    <label>Zur Woche hinzufügen
+      <select name="ziel_woche">
+        {%- if not zielwoche %}<option value="">– Woche wählen –</option>{% endif %}
+        {%- for a, text in zielwochen %}
+        <option value="{{ a.id }}"{% if a.id == zielwoche %} selected{% endif %}>{{ text }}{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <p><button type="submit" class="leise" formaction="{{ basis }}/entwuerfe/{{ entwurf.id }}/zu-woche" formnovalidate>Positionen und Beleg zu dieser Woche hinzufügen</button></p>
+  </div>
+  {%- endif %}
   <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% elif entwurf %}Woche mit Rechnung anlegen{% else %}Anlegen{% endif %}</button></p>
 </form>
 {% if entwurf %}

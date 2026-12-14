@@ -5,6 +5,7 @@ BL-01: Belege werden nie automatisch gelöscht, nur auf ausdrücklichen Wunsch d
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import uuid
@@ -82,3 +83,12 @@ def sicherer_dateiname(name: str) -> str:
     """Anzeigename für Download/ZIP: nur unkritische Zeichen, höchstens 80 Zeichen."""
     erlaubt = "".join(z if z.isalnum() or z in "-_." else "_" for z in Path(name).name)
     return erlaubt.strip("._")[:80] or "beleg"
+
+
+def pruefsumme(datenverzeichnis: Path, relativ: str) -> str:
+    """SHA-256 des Dateiinhalts – erkennt dieselbe Rechnung, auch unter anderem Namen."""
+    h = hashlib.sha256()
+    with pfad(datenverzeichnis, relativ).open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()

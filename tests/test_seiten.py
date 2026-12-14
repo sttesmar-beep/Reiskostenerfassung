@@ -5,6 +5,8 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -82,7 +84,8 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{bahncard_id}", "1")
             .replace("{jahr}", "2026")
             .replace("{entwurf_id}", "1")
-            .replace("{datei_id}", "datei_id-123456"),
+            .replace("{datei_id}", "datei_id-123456")
+            .replace("{montag}", "2026-09-28"),
         )
         for r in [*routen.router.routes, *drive_routen.router.routes]
         if isinstance(r, APIRoute)
@@ -91,7 +94,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 28  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 31  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
@@ -193,8 +196,10 @@ def test_woche_ungueltig(c: TestClient, falsch: dict[str, str], meldung: str) ->
 
 
 def test_gemeine_texte_werden_maskiert(c: TestClient) -> None:
-    for text in GEMEINE_TEXTE:
-        nr = _woche(c, unterkunft=text[:150] + "<b>x</b>", notiz=text[:400])
+    for i, text in enumerate(GEMEINE_TEXTE):  # je Text eine eigene Woche (keine Überschneidung)
+        an = datetime.fromisoformat("2026-09-21T07:30") + timedelta(weeks=i)
+        zeiten = {"anreise": f"{an:%Y-%m-%dT%H:%M}", "abreise": f"{an + timedelta(days=3):%Y-%m-%dT%H:%M}"}
+        nr = _woche(c, unterkunft=text[:150] + "<b>x</b>", notiz=text[:400], **zeiten)
         seite = c.get(f"/aufenthalte/{nr}").text
         assert "<b>x</b>" not in seite
         assert c.get("/jahr/2026").status_code == 200
@@ -392,3 +397,52 @@ def test_seiten_ohne_inline_skripte(c: TestClient) -> None:
 def test_innere_app_hat_statische_dateien(app: FastAPI) -> None:
     namen = {getattr(r, "name", "") for r in innere_app(app).routes}
     assert "statisch" in namen
+
+
+def test_ueberschneidende_woche_wird_abgelehnt(c: TestClient) -> None:
+    erste = _woche(c)
+    antwort = c.post(
+        "/aufenthalte", data=IBIS_WOCHE | {"anreise": "2026-09-23T07:00", "abreise": "2026-09-25T18:00"}
+    )
+    assert antwort.status_code == 400
+    assert "überschneidet sich" in antwort.text and "Mo 21.09.2026" in antwort.text
+    zweite = _woche(c, anreise="2026-09-24T17:00", abreise="2026-09-25T18:00")  # direkt danach: erlaubt
+    antwort = c.post(f"/aufenthalte/{zweite}", data=IBIS_WOCHE | {"anreise": "2026-09-24T12:00"})
+    assert antwort.status_code == 400  # auch beim Ändern
+    assert c.post(f"/aufenthalte/{erste}", data=IBIS_WOCHE | {"unterkunft": "Neu"}).status_code == 303
+
+
+def test_fehlende_wochen_bestaetigen(c: TestClient, app: FastAPI) -> None:
+    from tests.hilfen import StellbareUhr
+
+    innere_app(app).state.uhr = StellbareUhr(datetime.fromisoformat("2026-10-07T09:00+00:00"))
+    _grunddaten(c)
+    _woche(c)  # KW 39; fehlend: KW 38 (14.09.) und KW 40 (28.09.)
+    start = c.get("/?jahr=2026").text
+    assert "KW 38" in start and "KW 40" in start and "Stimmt so" in start
+    assert "2 Kalenderwoche(n) ohne Aufenthalt" in c.get("/jahr/2026").text
+    antwort = c.post("/wochen/2026-09-28/bestaetigen", data={"grund": "Urlaub <b>x</b>"})
+    assert antwort.status_code == 303
+    start = c.get("/?jahr=2026").text
+    assert "KW 40" in start and "Urlaub &lt;b&gt;x&lt;/b&gt;" in start  # bestätigt, mit Grund
+    assert "1 Kalenderwoche(n) ohne Aufenthalt" in c.get("/jahr/2026").text
+    assert c.post("/wochen/2026-09-29/bestaetigen", data={"grund": ""}).status_code == 400  # kein Montag
+    assert c.post("/wochen/kaputt/bestaetigen", data={"grund": ""}).status_code == 400
+    assert c.post("/wochen/2026-09-28/zuruecknehmen").status_code == 303
+    assert "2 Kalenderwoche(n) ohne Aufenthalt" in c.get("/jahr/2026").text
+
+
+def test_vorhandene_ueberschneidung_wird_gewarnt(c: TestClient, tmp_path: Path) -> None:
+    from reisekosten.datenbank import verbinde
+    from reisekosten.speicher import lade_aufenthalt, speichere_aufenthalt
+
+    nr = _woche(c)
+    db = verbinde(tmp_path)  # Altbestand von vor der Prüfung: direkt in der Datenbank
+    try:
+        a = lade_aufenthalt(db, nr)
+        assert a is not None
+        speichere_aufenthalt(db, replace(a, id=0))
+    finally:
+        db.close()
+    assert "überschneiden sich" in c.get("/?jahr=2026").text
+    assert "überschneiden sich" in c.get("/jahr/2026").text

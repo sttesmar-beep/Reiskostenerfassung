@@ -107,6 +107,14 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
         geaendert TEXT NOT NULL
     );
     """,
+    # 5: Kalenderwochen ohne Aufenthalt, die der Nutzer als richtig bestätigt hat (z. B. Urlaub).
+    """
+    CREATE TABLE woche_bestaetigt (
+        montag TEXT PRIMARY KEY,
+        grund TEXT NOT NULL,
+        bestaetigt TEXT NOT NULL
+    );
+    """,
 )
 
 

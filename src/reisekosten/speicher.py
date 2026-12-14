@@ -316,3 +316,25 @@ def merke_drive(db: sqlite3.Connection, e: DriveEintrag) -> None:
 
 def vergiss_drive(db: sqlite3.Connection, datei_id: str) -> bool:
     return db.execute("DELETE FROM drive_datei WHERE id = ?", (datei_id,)).rowcount > 0
+
+
+# --- Bestätigte Wochen ohne Aufenthalt --------------------------------------------------------------
+
+
+def bestaetigte_wochen(db: sqlite3.Connection) -> dict[date, str]:
+    """Montag → Grund."""
+    return {
+        date.fromisoformat(z["montag"]): z["grund"]
+        for z in db.execute("SELECT montag, grund FROM woche_bestaetigt ORDER BY montag")
+    }
+
+
+def bestaetige_woche(db: sqlite3.Connection, montag: date, grund: str, zeit: str) -> None:
+    db.execute(
+        "INSERT OR REPLACE INTO woche_bestaetigt (montag, grund, bestaetigt) VALUES (?, ?, ?)",
+        (montag.isoformat(), grund, zeit),
+    )
+
+
+def nimm_bestaetigung_zurueck(db: sqlite3.Connection, montag: date) -> None:
+    db.execute("DELETE FROM woche_bestaetigt WHERE montag = ?", (montag.isoformat(),))

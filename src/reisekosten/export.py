@@ -61,6 +61,7 @@ class Jahresdaten:
     bahncard: BahnCardVergleich
     belege: list[Beleg]
     karten: tuple[BahnCard, ...]
+    pruefhinweise: tuple[str, ...] = ()  # Überschneidungen, fehlende Wochen (pruefungen.py)
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,7 @@ def _zip_name(b: Beleg, d: Jahresdaten) -> str:
 
 def vorlagenwerte(d: Jahresdaten) -> dict[str, Any]:
     belege = _belege_des_jahres(d)
-    hinweise = [*d.auswertung.hinweise]
+    hinweise = [*d.pruefhinweise, *d.auswertung.hinweise]
     for a in d.aufenthalte:
         hinweise += [
             f"{datum_de(a.anreise)}–{datum_de(a.abreise)}: {h}" for h in d.ergebnis.hinweise.get(a.id, [])

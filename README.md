@@ -48,6 +48,10 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Texterkennung (tesseract); lokal dafür `sudo apt-get install tesseract-ocr tesseract-ocr-deu poppler-utils`.
    **Drive**: Rechnungen aus dem freigegebenen Google-Drive-Ordner auswählen und übernehmen (Einrichtung:
    `docs/betrieb.md`); sie erscheinen in der Übersicht als Entwurf.
+   Extra-Rechnung (z. B. City Tax): hochladen und „zu dieser Woche hinzufügen“ wählen. Doppelt hochgeladene
+   Rechnungen werden gemeldet.
+   **Prüfung** in der Übersicht: sich überschneidende Wochen werden abgelehnt bzw. gemeldet; Kalenderwochen ohne
+   Aufenthalt (z. B. Urlaub) mit Grund per „Stimmt so“ bestätigen.
 3. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 4. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
 5. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
@@ -55,7 +59,7 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 ## Aufbau
 | Bereich | Ordner/Dateien |
 |---|---|
-| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `rechnung.py` (Rechnung auslesen), `texterkennung.py` (OCR), `drive.py` + `drive_routen.py` (Google Drive), `pwa.py`, `vorlagen/`, `statisch/` |
+| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `pruefungen.py` (Wochen-Prüfungen), `rechnung.py` (Rechnung auslesen), `texterkennung.py` (OCR), `drive.py` + `drive_routen.py` (Google Drive), `pwa.py`, `vorlagen/`, `statisch/` |
 | Tests, Testdaten-Generator, Snapshot-Helfer | `tests/` |
 | Werkzeuge/Betrieb | `tools/` (Update, Sicherung, Probe, Wiederherstellung), `deploy/`, `Dockerfile` |
 | Doku | `docs/` |

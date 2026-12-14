@@ -75,3 +75,6 @@ a.leise-link { background: #fff; color: var(--akzent); border: 1px solid var(--a
 td select { min-width: 13rem; }
 table.drive td.name { overflow-wrap: anywhere; min-width: 8rem; }
 @media (max-width: 40rem) { table.drive th:nth-child(3), table.drive td:nth-child(3), table.drive th:nth-child(4), table.drive td:nth-child(4) { display: none; } }
+.wochenliste li { margin-bottom: 0.4rem; }
+.wochenliste form.zeile { display: flex; flex-wrap: nowrap; gap: 0.4rem; margin: 0.2rem 0 0; }
+.wochenliste form.zeile input { flex: 1; min-width: 0; }

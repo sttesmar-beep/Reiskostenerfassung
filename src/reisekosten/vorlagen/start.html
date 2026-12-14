@@ -35,6 +35,42 @@
 </div>
 {% endif %}
 
+{% if ueberschneidungen or fehlende_wochen or bestaetigte_wochen %}
+<section id="pruefung">
+<h2>Prüfung {{ jahr }}</h2>
+{% for a, b in ueberschneidungen %}
+<p role="alert">Die Wochen <a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>
+  und <a href="{{ basis }}/aufenthalte/{{ b.id }}">{{ b.anreise | wochentag }} {{ b.anreise | datum }} – {{ b.abreise | wochentag }} {{ b.abreise | datum }}</a>
+  überschneiden sich – Tage und Heimfahrt zählen doppelt. Bitte eine davon korrigieren.</p>
+{% endfor %}
+{% if fehlende_wochen %}
+<div class="hinweis"><strong>Kalenderwochen ohne Aufenthalt ({{ fehlende_wochen | length }})</strong> – vergessen? Sonst bitte bestätigen.
+  <ul class="wochenliste">
+  {%- for mo, text in fehlende_wochen %}
+    <li>{{ text }}
+      <form method="post" action="{{ basis }}/wochen/{{ mo.isoformat() }}/bestaetigen" class="zeile">
+        <input type="text" name="grund" maxlength="200" placeholder="Grund, z. B. Urlaub" aria-label="Grund für {{ text }}">
+        <button type="submit" class="leise">Stimmt so</button>
+      </form>
+    </li>
+  {%- endfor %}
+  </ul>
+</div>
+{% endif %}
+{% if bestaetigte_wochen %}
+<details>
+  <summary>Bestätigte Wochen ohne Aufenthalt ({{ bestaetigte_wochen | length }})</summary>
+  <ul>
+  {%- for mo, text, grund in bestaetigte_wochen %}
+    <li>{{ text }}{% if grund %}: {{ grund }}{% endif %}
+      <form method="post" action="{{ basis }}/wochen/{{ mo.isoformat() }}/zuruecknehmen" class="inline"><button type="submit" class="leise">Zurücknehmen</button></form></li>
+  {%- endfor %}
+  </ul>
+</details>
+{% endif %}
+</section>
+{% endif %}
+
 <h2>Wochen in {{ jahr }}</h2>
 {% if not aufenthalte %}
 <p class="gedaempft">Noch keine Aufenthalte erfasst.</p>
