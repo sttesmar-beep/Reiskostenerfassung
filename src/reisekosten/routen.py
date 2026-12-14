@@ -6,6 +6,7 @@ reisekosten.berechnung; diese Schicht zeigt nur an und speichert Eingaben.
 
 from __future__ import annotations
 
+import io
 import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -16,7 +17,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData, UploadFile
 
-from reisekosten import belege, eingaben, export
+from reisekosten import belege, eingaben, export, rechnung
 from reisekosten.berechnung import (
     POSITIONSART_TEXT,
     Aufenthalt,
@@ -37,21 +38,27 @@ from reisekosten.eingaben import Ungueltig
 from reisekosten.seiten import rendere
 from reisekosten.speicher import (
     Beleg,
+    entwurf_zuordnen,
     fuege_position_hinzu,
     lade_aufenthalt,
     lade_beleg,
+    lade_entwurf,
     lade_grunddaten,
     lege_bahncard_an,
     lege_beleg_an,
+    lege_entwurf_an,
     liste_aufenthalte,
     liste_bahncards,
     liste_belege,
+    liste_entwuerfe,
     loesche_aufenthalt,
     loesche_bahncard,
     loesche_beleg,
+    loesche_entwurf,
     loesche_position,
     speichere_aufenthalt,
     speichere_grunddaten,
+    transaktion,
 )
 from reisekosten.steuersaetze import UnbekanntesSteuerjahr
 from reisekosten.web import Angemeldet, Db, einstellungen, pfad, pflicht_anmeldung
@@ -131,6 +138,7 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
         hinweise=ergebnis.hinweise,
         belegzahl=belegzahl,
         auswertung=_auswertung(ergebnis, jahr, g, liste_bahncards(db)),
+        entwuerfe=liste_entwuerfe(db),
         grunddaten_fehlen=g.dhf_beginn is None or g.km_familienheimfahrt is None or g.km_arbeitsweg is None,
     )
 
@@ -300,6 +308,11 @@ def _aufenthalt_seite(
     aufenthalt: Aufenthalt | None,
     fehler: str = "",
     status: int = 200,
+    *,
+    entwurf: Beleg | None = None,
+    zeilen: list[dict[str, str]] | None = None,
+    rechnung_hinweise: list[str] | None = None,
+    ausgelesen: Beleg | None = None,
 ) -> HTMLResponse:
     g = lade_grunddaten(db)
     posten: list[Any] = []
@@ -325,6 +338,10 @@ def _aufenthalt_seite(
         positionsarten=POSITIONSART_TEXT,
         postenart_text=export.POSTENART_TEXT,
         summe=sum((p.betrag for p in posten), Decimal("0.00")),
+        entwurf=entwurf,
+        zeilen=zeilen or [],
+        rechnung_hinweise=rechnung_hinweise or [],
+        ausgelesen=ausgelesen,
     )
 
 
@@ -347,11 +364,24 @@ async def aufenthalt_anlegen(request: Request, db: Db) -> Response:
     except Ungueltig as fehler:
         return _aufenthalt_seite(request, db, _vorschlag([], request.app.state.uhr()), None, str(fehler), 413)
     werte = {k: _feld(form, k) for k in _AUFENTHALT_FELDER}
+    entwurf = None
+    zeilen = _zeilen_aus_formular(form)
     try:
-        neu = speichere_aufenthalt(db, _aufenthalt_aus_formular(werte, 0, ()))
+        if _feld(form, "entwurf"):
+            entwurf = lade_entwurf(db, eingaben.ganzzahl(_feld(form, "entwurf"), "Entwurf", 1, 10**9) or 0)
+            if entwurf is None:
+                raise Ungueltig("Die hochgeladene Rechnung gibt es nicht mehr.")
+        a = _aufenthalt_aus_formular(werte, 0, ())
+        positionen = _positionen_aus_zeilen(zeilen, a)
+        with transaktion(db):
+            neu = speichere_aufenthalt(db, a)
+            for p in positionen:
+                fuege_position_hinzu(db, neu, p)
+            if entwurf is not None:
+                entwurf_zuordnen(db, entwurf, neu)
     except (Ungueltig, EingabeFehler) as fehler:
-        return _aufenthalt_seite(request, db, werte, None, str(fehler), 400)
-    log.info("Aufenthalt %d angelegt", neu)
+        return _aufenthalt_seite(request, db, werte, None, str(fehler), 400, entwurf=entwurf, zeilen=zeilen)
+    log.info("Aufenthalt %d angelegt (%d Positionen aus Rechnung)", neu, len(positionen))
     return _weiter(request, f"/aufenthalte/{neu}")
 
 
@@ -638,3 +668,181 @@ def steuerjahr_export(request: Request, db: Db, jahr: int) -> Response:
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="reisekosten-{jahr}.zip"'},
     )
+
+
+# --- Hotelrechnung auslesen (Vorschlag, Nutzer bestätigt) --------------------------------------------
+
+MAX_VORSCHLAGSZEILEN = 12
+
+
+def _zeilen_aus_vorschlag(v: rechnung.Vorschlag) -> list[dict[str, str]]:
+    return [
+        {
+            "ok": "1",
+            "art": p.art.value,
+            "betrag": eingaben.zahl_de(p.betrag),
+            "naechte": str(p.naechte) if p.naechte else "",
+            "text": p.text,
+        }
+        for p in v.positionen[:MAX_VORSCHLAGSZEILEN]
+    ]
+
+
+def _zeilen_aus_formular(form: FormData) -> list[dict[str, str]]:
+    zeilen = []
+    for i in range(MAX_VORSCHLAGSZEILEN):
+        art = _feld(form, f"pos_art_{i}")
+        if not art:
+            continue
+        zeilen.append(
+            {
+                "ok": "1" if _haken(form, f"pos_ok_{i}") else "",
+                "art": art,
+                "betrag": _feld(form, f"pos_betrag_{i}"),
+                "naechte": _feld(form, f"pos_naechte_{i}"),
+                "text": eingaben.text(_feld(form, f"pos_text_{i}"), "Text", 200)
+                if len(_feld(form, f"pos_text_{i}")) <= 200
+                else "",
+            }
+        )
+    return zeilen
+
+
+def _positionen_aus_zeilen(zeilen: list[dict[str, str]], a: Aufenthalt) -> list[Belegposition]:
+    positionen = []
+    for z in zeilen:
+        if z["ok"] != "1":
+            continue
+        if z["art"] not in {p.value for p in Positionsart}:
+            raise Ungueltig("Unbekannte Art einer Rechnungsposition.")
+        art = Positionsart(z["art"])
+        naechte = eingaben.ganzzahl(z["naechte"], "Nächte", 0, 366) or 0
+        if art == Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK and naechte == 0:
+            naechte = (a.abreise.date() - a.anreise.date()).days
+        positionen.append(
+            Belegposition(art, eingaben.pflichtbetrag(z["betrag"], POSITIONSART_TEXT[art]), naechte)
+        )
+    return positionen
+
+
+def _lies(request: Request, b: Beleg) -> rechnung.Vorschlag:
+    if b.typ != "application/pdf":
+        v = rechnung.Vorschlag()
+        v.hinweise.append("Fotos werden noch nicht ausgelesen – bitte die Werte von Hand eintragen.")
+        return v
+    datei = belege.pfad(einstellungen(request).datenverzeichnis, b.datei)
+    return rechnung.lies_rechnung(rechnung.text_aus_pdf(datei.read_bytes()))
+
+
+def _werte_aus_vorschlag(v: rechnung.Vorschlag, basis: dict[str, str]) -> dict[str, str]:
+    """Rechnung kennt nur Tage: Uhrzeiten kommen aus dem üblichen Vorschlag (letzte Woche)."""
+    werte = dict(basis)
+    if v.anreise and v.abreise:
+        werte["anreise"] = f"{v.anreise.isoformat()}T{basis['anreise'][11:16] or '07:00'}"
+        werte["abreise"] = f"{v.abreise.isoformat()}T{basis['abreise'][11:16] or '18:00'}"
+    if v.hotel:
+        werte["unterkunft"] = v.hotel
+    werte["personen_hinweis"] = "1" if v.personen and v.personen > 1 else ""
+    return werte
+
+
+@router.post("/rechnungen")
+async def aus_rechnung(request: Request, db: Db) -> Response:
+    try:
+        form = await _formular(request)
+        try:
+            datei = form.get("datei")
+            if not isinstance(datei, UploadFile) or not datei.filename:
+                raise Ungueltig("Bitte eine Rechnung auswählen.")
+            inhalt = datei.file.read(belege.MAX_GROESSE + 1)
+            name = eingaben.text(datei.filename, "Dateiname", 255) or "rechnung"
+        finally:
+            await form.close()
+        if len(inhalt) > belege.MAX_GROESSE:
+            raise Ungueltig(f"Datei größer als {belege.MAX_GROESSE // (1024 * 1024)} MB.")
+        typ = belege.erkenne_typ(inhalt[:16])
+        v = rechnung.lies_rechnung(rechnung.text_aus_pdf(inhalt)) if typ and typ[0] == "pdf" else None
+        jahr = v.anreise.year if v and v.anreise else _aktuelles_jahr(request)
+        try:
+            relativ, mime, groesse = belege.speichere(
+                einstellungen(request).datenverzeichnis, jahr, io.BytesIO(inhalt)
+            )
+        except belege.BelegAbgelehnt as fehler:
+            raise Ungueltig(f"{name}: {fehler}") from None
+    except Ungueltig as fehler:
+        werte = _vorschlag(liste_aufenthalte(db), request.app.state.uhr())
+        return _aufenthalt_seite(request, db, werte, None, str(fehler), 400)
+    jetzt: datetime = request.app.state.uhr()
+    neu = lege_entwurf_an(
+        db, Beleg(0, None, None, relativ, name, mime, groesse, jetzt.isoformat(timespec="seconds"))
+    )
+    log.info("Rechnung als Entwurf %d hochgeladen", neu)
+    return _weiter(request, f"/entwuerfe/{neu}")
+
+
+@router.get("/entwuerfe/{entwurf_id}")
+def entwurf_anzeigen(request: Request, db: Db, entwurf_id: int) -> HTMLResponse:
+    e = lade_entwurf(db, entwurf_id)
+    if e is None:
+        return _nicht_gefunden(request)
+    v = _lies(request, e)
+    werte = _werte_aus_vorschlag(v, _vorschlag(liste_aufenthalte(db), request.app.state.uhr()))
+    hinweise = [*v.hinweise]
+    if v.anreise:
+        hinweise.append(
+            "Uhrzeiten stehen nicht auf der Rechnung – aus der letzten Woche übernommen, bitte prüfen."
+        )
+    return _aufenthalt_seite(
+        request, db, werte, None, entwurf=e, zeilen=_zeilen_aus_vorschlag(v), rechnung_hinweise=hinweise
+    )
+
+
+@router.post("/entwuerfe/{entwurf_id}/loeschen")
+def entwurf_loeschen(request: Request, db: Db, entwurf_id: int) -> Response:
+    e = lade_entwurf(db, entwurf_id)
+    if e is None:
+        return _nicht_gefunden(request)
+    loesche_entwurf(db, e.id)
+    belege.loesche_dateien(einstellungen(request).datenverzeichnis, [e.datei])
+    return _weiter(request, "/")
+
+
+@router.get("/belege/{beleg_id}/auslesen")
+def beleg_auslesen(request: Request, db: Db, beleg_id: int) -> HTMLResponse:
+    b = lade_beleg(db, beleg_id)
+    a = lade_aufenthalt(db, b.aufenthalt_id) if b and b.aufenthalt_id else None
+    if b is None or a is None:
+        return _nicht_gefunden(request)
+    v = _lies(request, b)
+    hinweise = [*v.hinweise]
+    if v.anreise and (v.anreise, v.abreise) != (a.anreise.date(), a.abreise.date()):
+        hinweise.append(
+            f"Rechnung gilt für {eingaben.datum_de(v.anreise)}–{eingaben.datum_de(v.abreise)}, "
+            f"die Woche für {eingaben.datum_de(a.anreise)}–{eingaben.datum_de(a.abreise)} – richtige Woche?"
+        )
+    return _aufenthalt_seite(
+        request,
+        db,
+        _aufenthalt_werte(a),
+        a,
+        zeilen=_zeilen_aus_vorschlag(v),
+        rechnung_hinweise=hinweise,
+        ausgelesen=b,
+    )
+
+
+@router.post("/aufenthalte/{aufenthalt_id}/positionen/mehrere")
+async def positionen_uebernehmen(request: Request, db: Db, aufenthalt_id: int) -> Response:
+    a = lade_aufenthalt(db, aufenthalt_id)
+    if a is None:
+        return _nicht_gefunden(request)
+    form = await _formular(request)
+    zeilen = _zeilen_aus_formular(form)
+    try:
+        positionen = _positionen_aus_zeilen(zeilen, a)
+        with transaktion(db):
+            for p in positionen:
+                fuege_position_hinzu(db, a.id, p)
+    except Ungueltig as fehler:
+        return _aufenthalt_seite(request, db, _aufenthalt_werte(a), a, str(fehler), 400, zeilen=zeilen)
+    return _weiter(request, f"/aufenthalte/{a.id}#kosten")

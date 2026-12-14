@@ -29,6 +29,12 @@
 {% if j.hinweise %}<div class="hinweis"><ul>{% for h in j.hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
 {% endif %}
 
+{% if entwuerfe %}
+<div class="hinweis"><strong>Hochgeladene Rechnungen ohne Woche</strong>
+  <ul>{% for e in entwuerfe %}<li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small>({{ e.hochgeladen[:10] }})</small></li>{% endfor %}</ul>
+</div>
+{% endif %}
+
 <h2>Wochen in {{ jahr }}</h2>
 {% if not aufenthalte %}
 <p class="gedaempft">Noch keine Aufenthalte erfasst.</p>

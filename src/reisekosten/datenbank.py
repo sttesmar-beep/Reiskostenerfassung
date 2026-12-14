@@ -87,6 +87,17 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
     CREATE INDEX beleg_aufenthalt ON beleg(aufenthalt_id);
     CREATE INDEX beleg_bahncard ON beleg(bahncard_id);
     """,
+    # 3: Hochgeladene Rechnung, noch keiner Woche zugeordnet (Formular nicht abgeschickt) – geht nie verloren.
+    """
+    CREATE TABLE entwurf (
+        id INTEGER PRIMARY KEY,
+        datei TEXT NOT NULL UNIQUE,
+        originalname TEXT NOT NULL,
+        typ TEXT NOT NULL,
+        groesse INTEGER NOT NULL,
+        hochgeladen TEXT NOT NULL
+    );
+    """,
 )
 
 

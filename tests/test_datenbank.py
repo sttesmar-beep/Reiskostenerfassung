@@ -27,8 +27,8 @@ def test_datenverzeichnis_wird_angelegt(tmp_path: Path) -> None:
     assert (ziel / "reisekosten.sqlite3").exists()
 
 
-def test_bestehende_datenbank_v1_wird_auf_v2_gehoben(tmp_path: Path) -> None:
-    """Wie auf dem Server: Schema 1 mit Konto und Sitzung → Version 2, nichts geht verloren."""
+def test_bestehende_datenbank_v1_wird_angehoben(tmp_path: Path) -> None:
+    """Wie auf dem Server: Schema 1 mit Konto und Sitzung → neueste Version, nichts geht verloren."""
     from reisekosten.anmeldung import lege_konto_an, melde_an
     from tests.hilfen import NAME, PASSWORT, StellbareUhr
 
@@ -38,7 +38,7 @@ def test_bestehende_datenbank_v1_wird_auf_v2_gehoben(tmp_path: Path) -> None:
     )  # sql-erlaubt: Konstante
     lege_konto_an(db, NAME, PASSWORT)
     melde_an(db, NAME, PASSWORT, StellbareUhr())
-    assert migriere(db) == 2
+    assert migriere(db) == len(SCHEMA_VERSIONEN)
     assert db.execute("SELECT COUNT(*) FROM benutzer").fetchone()[0] == 1
     assert db.execute("SELECT COUNT(*) FROM sitzung").fetchone()[0] == 1
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []

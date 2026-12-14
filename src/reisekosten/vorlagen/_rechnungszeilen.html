@@ -1,0 +1,19 @@
+{#- Erkannte Rechnungspositionen: prüfen, ändern, abwählen. Erwartet: zeilen, positionsarten -#}
+<div class="tabelle">
+<table>
+  <thead><tr><th>Übernehmen</th><th>Art</th><th class="zahl">Betrag (€)</th><th>Nächte</th><th>Aus der Rechnung</th></tr></thead>
+  <tbody>
+  {%- for z in zeilen %}{% set i = loop.index0 %}
+    <tr>
+      <td><input type="checkbox" name="pos_ok_{{ i }}" value="1" aria-label="Position übernehmen"{% if z.ok == "1" %} checked{% endif %}></td>
+      <td><select name="pos_art_{{ i }}" aria-label="Art">
+        {%- for wert, text in positionsarten.items() %}<option value="{{ wert.value }}"{% if wert.value == z.art %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select></td>
+      <td><input name="pos_betrag_{{ i }}" value="{{ z.betrag }}" inputmode="decimal" aria-label="Betrag"></td>
+      <td><input name="pos_naechte_{{ i }}" value="{{ z.naechte }}" inputmode="numeric" aria-label="Nächte"></td>
+      <td><small>{{ z.text }}</small><input type="hidden" name="pos_text_{{ i }}" value="{{ z.text }}"></td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>

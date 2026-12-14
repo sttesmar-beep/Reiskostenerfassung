@@ -43,6 +43,8 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 1. **Grunddaten**: Beginn der doppelten Haushaltsführung, Wohn-/Arbeitsort, Entfernungen.
 2. **Neue Woche** je Aufenthalt am Arbeitsort (Abfahrt und Ankunft zu Hause); Vorschlag = letzte Woche + 7 Tage.
    Hotelkosten laut Rechnung als Positionen (Frühstück getrennt), Belege als Foto oder PDF hochladen.
+   Schneller: unter „Neue Woche“ die Hotelrechnung (PDF) hochladen – Daten, Hotel und Kosten werden vorgeschlagen,
+   du prüfst und legst an. Bei vorhandenen Belegen: „Kosten auslesen“.
 3. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 4. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
 5. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.

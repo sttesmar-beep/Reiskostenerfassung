@@ -5,6 +5,32 @@
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 {% if hinweise %}<div class="hinweis"><ul>{% for h in hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
 
+{% if not aufenthalt and not entwurf %}
+<form method="post" action="{{ basis }}/rechnungen" enctype="multipart/form-data" class="zeile kein-druck">
+  <label>Aus Hotelrechnung ausfüllen (PDF)
+    <input type="file" name="datei" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic" required>
+    <small>Daten, Hotel und Kosten werden vorgeschlagen – du prüfst und bestätigst.</small>
+  </label>
+  <button type="submit">Hochladen und auslesen</button>
+</form>
+{% endif %}
+{% if entwurf %}
+<div class="hinweis">
+  <strong>Aus der Rechnung „{{ entwurf.originalname }}“ ausgefüllt – bitte prüfen.</strong>
+  {% if rechnung_hinweise %}<ul>{% for h in rechnung_hinweise %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endif %}
+{% if ausgelesen %}
+<h2 id="vorschlag">Aus „{{ ausgelesen.originalname }}“ erkannt</h2>
+{% if rechnung_hinweise %}<div class="hinweis"><ul>{% for h in rechnung_hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
+{% if zeilen %}
+<form method="post" action="{{ basis }}/aufenthalte/{{ aufenthalt.id }}/positionen/mehrere">
+  {% include "_rechnungszeilen.html" %}
+  <p><button type="submit">Ausgewählte Positionen übernehmen</button> <a href="{{ basis }}/aufenthalte/{{ aufenthalt.id }}">Abbrechen</a></p>
+</form>
+{% endif %}
+{% endif %}
+
 {% if aufenthalt %}
 <h2 id="ergebnis">Ergebnis</h2>
 <div class="tabelle">
@@ -60,8 +86,20 @@
   <label class="breit">Notiz
     <textarea name="notiz" rows="2" maxlength="500">{{ werte.notiz }}</textarea>
   </label>
-  <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% else %}Anlegen{% endif %}</button></p>
+  {%- if entwurf %}
+  <input type="hidden" name="entwurf" value="{{ entwurf.id }}">
+  <div class="breit">
+    <h3>Hotelkosten laut Rechnung</h3>
+    {% if zeilen %}{% include "_rechnungszeilen.html" %}{% else %}<p class="gedaempft">Keine Positionen erkannt – nach dem Anlegen von Hand ergänzen.</p>{% endif %}
+  </div>
+  {%- endif %}
+  <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% elif entwurf %}Woche mit Rechnung anlegen{% else %}Anlegen{% endif %}</button></p>
 </form>
+{% if entwurf %}
+<form method="post" action="{{ basis }}/entwuerfe/{{ entwurf.id }}/loeschen" class="kein-druck" data-rueckfrage="Hochgeladene Rechnung verwerfen?">
+  <p><button type="submit" class="leise">Rechnung verwerfen</button></p>
+</form>
+{% endif %}
 
 {% if aufenthalt %}
 <h2 id="kosten">Hotelkosten laut Rechnung</h2>
@@ -94,6 +132,7 @@
 <ul>
   {%- for b in belege %}
   <li><a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a> <small>({{ (b.groesse / 1024) | round(0) | int }} KB)</small>
+    {%- if b.typ == "application/pdf" %} <a class="knopf leise-link" href="{{ basis }}/belege/{{ b.id }}/auslesen#vorschlag">Kosten auslesen</a>{% endif %}
     <form method="post" action="{{ basis }}/belege/{{ b.id }}/loeschen" class="inline" data-rueckfrage="Beleg endgültig löschen?"><button type="submit" class="leise">Löschen</button></form></li>
   {%- endfor %}
 </ul>

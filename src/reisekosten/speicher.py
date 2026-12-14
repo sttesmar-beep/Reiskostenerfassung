@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -24,6 +26,18 @@ def _dez(text: str | None) -> Decimal | None:
 
 def _datum(text: str | None) -> date | None:
     return None if text is None else date.fromisoformat(text)
+
+
+@contextmanager
+def transaktion(db: sqlite3.Connection) -> Iterator[None]:
+    """Mehrere Schritte ganz oder gar nicht (die Verbindung arbeitet sonst ohne Transaktion)."""
+    db.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        db.execute("ROLLBACK")
+        raise
+    db.execute("COMMIT")
 
 
 # --- Grunddaten -------------------------------------------------------------------------------------
@@ -237,3 +251,38 @@ def lade_beleg(db: sqlite3.Connection, beleg_id: int) -> Beleg | None:
 
 def loesche_beleg(db: sqlite3.Connection, beleg_id: int) -> None:
     db.execute("DELETE FROM beleg WHERE id = ?", (beleg_id,))
+
+
+# --- Entwürfe: hochgeladene Rechnung ohne Woche --------------------------------------------------------
+
+
+def lege_entwurf_an(db: sqlite3.Connection, b: Beleg) -> int:
+    cur = db.execute(
+        "INSERT INTO entwurf (datei, originalname, typ, groesse, hochgeladen) VALUES (?, ?, ?, ?, ?)",
+        (b.datei, b.originalname, b.typ, b.groesse, b.hochgeladen),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def _entwurf(z: sqlite3.Row) -> Beleg:
+    return Beleg(z["id"], None, None, z["datei"], z["originalname"], z["typ"], z["groesse"], z["hochgeladen"])
+
+
+def liste_entwuerfe(db: sqlite3.Connection) -> list[Beleg]:
+    return [_entwurf(z) for z in db.execute("SELECT * FROM entwurf ORDER BY id")]
+
+
+def lade_entwurf(db: sqlite3.Connection, entwurf_id: int) -> Beleg | None:
+    z = db.execute("SELECT * FROM entwurf WHERE id = ?", (entwurf_id,)).fetchone()
+    return None if z is None else _entwurf(z)
+
+
+def loesche_entwurf(db: sqlite3.Connection, entwurf_id: int) -> None:
+    db.execute("DELETE FROM entwurf WHERE id = ?", (entwurf_id,))
+
+
+def entwurf_zuordnen(db: sqlite3.Connection, entwurf: Beleg, aufenthalt_id: int) -> int:
+    """Macht aus dem Entwurf einen Beleg der Woche (gleiche Datei)."""
+    beleg_id = lege_beleg_an(db, replace(entwurf, id=0, aufenthalt_id=aufenthalt_id))
+    loesche_entwurf(db, entwurf.id)
+    return beleg_id

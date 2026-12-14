@@ -80,7 +80,8 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{position_id}", "1")
             .replace("{beleg_id}", "1")
             .replace("{bahncard_id}", "1")
-            .replace("{jahr}", "2026"),
+            .replace("{jahr}", "2026")
+            .replace("{entwurf_id}", "1"),
         )
         for r in routen.router.routes
         if isinstance(r, APIRoute)
@@ -89,7 +90,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 19  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 24  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())

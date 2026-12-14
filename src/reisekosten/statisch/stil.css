@@ -71,3 +71,5 @@ dl.wiso dt small { display: block; }
   tr, .aufenthalt { break-inside: avoid; }
   .hinweis { border: 1px solid var(--warnung-linie); }
 }
+a.leise-link { background: #fff; color: var(--akzent); border: 1px solid var(--akzent); padding: 0.15rem 0.5rem; font-size: 0.9rem; }
+td select { min-width: 13rem; }

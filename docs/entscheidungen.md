@@ -4,6 +4,7 @@ Warum etwas so gebaut ist. Neueste oben. Je Eintrag: Datum · Entscheidung · Be
 
 | Datum | Entscheidung | Begründung | Verworfen |
 |---|---|---|---|
+| 2026-12-14 | Hotelrechnung auslesen: Text mit pypdf (freigegeben), Erkennung über Stichwörter (Übernachtung, Frühstück, City Tax, Parken; Summen/Zahlungen ignoriert); Ergebnis nur als Vorschlag, Nutzer bestätigt; hochgeladene Rechnung bleibt als „Entwurf“ erhalten, bis sie einer Woche zugeordnet oder verworfen ist | Daten bleiben auf dem Server, keine Kosten; Steuerbeträge nie ungeprüft speichern; Leser arbeitet auf Text, damit später Texterkennung (OCR) andocken kann | KI-Auslesen über externe API (Daten verlassen den Server); automatisches Speichern |
 | 2026-12-14 | Aufstellung als druckbare HTML-Seite („Drucken → Als PDF“) und ZIP (Aufstellung HTML + CSV + Belege) statt einer erzeugten PDF-Datei | Keine neuen Pakete nötig (Standardbibliothek); Belege bleiben im Original | fpdf2/pypdf/Pillow (nicht freigegeben, später möglich) |
 | 2026-12-14 | Belege: Typ an den ersten Bytes erkannt (PDF, JPEG, PNG, WebP, HEIC), max. 20 MB, Ablage `belege/<jahr>/<zufall>.<endung>` mit Rechten 600; Auslieferung nur angemeldet, mit CSP „sandbox“ | Dateiendung/Browserangabe sind fälschbar; zufällige Namen verhindern Pfadtricks | Originaldateinamen auf der Platte |
 | 2026-12-14 | PWA: Manifest, Service Worker und Icons ohne Anmeldung; Service Worker speichert nur CSS/JS/Icon, nie Seiten | Browser laden Manifest/Icons ohne Cookie; Reisedaten sollen nicht im Handy-Speicher liegen | Offline-Modus mit gespeicherten Seiten |
