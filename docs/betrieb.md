@@ -40,3 +40,9 @@
 5. Rechte setzen, prüfen, starten: `…`
 
 Neuer Server: zusätzlich Geheimnis-Datei zurückholen (chmod 600) und Einrichtung wiederholen.
+
+## Jährlich: Steuersätze prüfen
+Sobald das BMF-Schreiben zu den Reisekosten für das neue Jahr erscheint (meist Ende des Vorjahres):
+1. Jede Regel in `docs/steuerregeln.md` gegen die aktuelle Quelle prüfen, Datum und Status aktualisieren.
+2. Neue Sätze als neues Steuerjahr in die Tabelle der App eintragen (alte Jahre bleiben unverändert).
+3. Tests laufen lassen; Abweichungen bewusst prüfen.

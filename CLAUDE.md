@@ -66,24 +66,41 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ---
 
 ## Dieses Projekt
-<!-- Projektstart Schritt 1 (Klären) läuft – Stand 2026-12-14. -->
+<!-- Projektstart Schritt 1 (Klären) abgeschlossen und freigegeben am 2026-12-14. Nächster Schritt: 2 (Grundgerüst). -->
 - Zweck: Erfassung eigener Dienstreisen (Angestellter) als Werbungskosten, Anlage N. Ergebnis pro Steuerjahr:
   „Eingabehilfe WISO“ (Werte in WISO-Feldreihenfolge, manuelle Übertragung – kein Import) + PDF mit Aufstellung und Belegen.
 - Nutzer: nur der Auftraggeber, eigenes Konto (Passwort-Hash, Sperre nach Fehlversuchen).
 - Fachliches:
   - Hauptverkehrsmittel Bahn mit BahnCard 100: alle Fahrten werden erfasst (Datum, Strecke, Zeiten, Anlass,
-    optional Vergleichspreis Flexpreis). Abgesetzt wird der BahnCard-Preis pro Jahr; Regel (voll/anteilig) als
-    Einstellung, Standard anteilig nach Vergleichspreisen – mit Steuerberater/WISO klären.
+    optional Vergleichspreis Flexpreis). Abgesetzt wird der BahnCard-Preis; Regel als
+    Einstellung. BahnCard wird auch privat genutzt. Rechtsprechung (FG Nürnberg 2017, FG BW 2008):
+    voll absetzbar im Zahlungsjahr, wenn die ersparten beruflichen Fahrtkosten (Vergleichspreise) den Kartenpreis
+    erreichen (Amortisation) – private Nutzung dann unerheblich. Sonst unsicher → Hinweis, mit Steuerberater klären.
+    BahnCard 100 wird vom Arbeitgeber gestellt und als steuerpflichtiger Fahrtkostenzuschuss voll versteuert
+    (Lohnabrechnung 10/2026) → als eigener Aufwand behandeln (mit Steuerberater bestätigen). Wird auch für den
+    Arbeitsweg genutzt.
+  - GEKLÄRT 2026-12-14: Erste Tätigkeitsstätte ist das Büro am Arbeitgebersitz; eigene Mietwohnung am Wohnort.
+    → Doppelte Haushaltsführung (seit Beschäftigungsbeginn 15.09.2026): Unterkunft am Arbeitsort (max. 1.000 €/Monat,
+    ohne Frühstück), Verpflegungspauschale nur in den ersten 3 Monaten, eine Familienheimfahrt pro Woche
+    (0,38 €/km bzw. ggf. tatsächliche Kosten – prüfen), Wege Unterkunft–Büro als Arbeitsweg. Echte Dienstreisen
+    (andere Orte) zusätzlich als Reisekosten. App unterscheidet: Familienheimfahrt, Unterkunft am Arbeitsort,
+    Arbeitstag im Büro, Dienstreise.
+  - Typische Woche: Di hin, Do zurück (2 Hotelnächte, 3 Bürotage, 1 Familienheimfahrt). Erfasst werden immer die
+    tatsächlichen Tage, kein fester Wochenplan. Derzeit keine Dienstreisen. Vorarbeitgeber 2026 vorerst nicht berücksichtigt.
   - Pkw nur als Ausnahme (Kilometersatz je Jahr in Tabelle).
   - Verpflegungspauschalen aus Abfahrts-/Ankunftszeiten; Kürzung bei gestellten Mahlzeiten.
   - Übernachtung (ohne Frühstück), Reisenebenkosten; Belege als Foto oder PDF (DB-Tickets).
   - Arbeitgeber-Erstattung je Reise vorgesehen (derzeit 0 €), wird abgezogen.
   - Pauschalen/Sätze je Steuerjahr an genau einer Stelle (Tabelle), nicht im Code.
-- Technik (Vorschlag, noch nicht freigegeben): PWA (Android installierbar + Browser), Backend Python/FastAPI, PostgreSQL.
-- Sprache der Namen im Code: offen (Vorschlag: Deutsch für Fachbegriffe)
+- Technik (freigegeben 2026-12-14): PWA (Android installierbar + Browser), Backend Python/FastAPI, SQLite.
+  Steuerregeln mit Quelle und Status in `docs/steuerregeln.md`; App rechnet nur nach dort gelisteten Regeln, je Regel ein Test.
+- Sprache der Namen im Code: Deutsch für Fachbegriffe (Reise, Beleg, Verpflegungspauschale), technische Begriffe Englisch.
 - Prüfbefehle (lokal = CI): folgt in Schritt 2
 - Wie wird ausgeliefert / Server: Hostinger-VPS, Ubuntu 24.04, srv1454264.hstgr.cloud – dort läuft bereits eine
-  andere App (Ports/Reverse-Proxy noch klären). Adresse vorerst Unterpfad
+  andere App: Streamlit „rbl_auswertung“ (systemd, /opt/rbl_auswertung, Port 8501).
+  Reverse-Proxy: Traefik (Docker, /docker/traefik, network_mode host, nur Docker-Provider mit
+  exposedbydefault=false, Zertifikate über certresolver „letsencrypt“, Entrypoint „websecure“). Firewall (ufw) inaktiv.
+  Geplant: Reisekosten als eigener Container mit Traefik-Labels, Traefik selbst bleibt unverändert. Python 3.12 vorhanden, kein PostgreSQL. 3,8 GB RAM, 34 GB frei. Adresse vorerst Unterpfad
   https://srv1454264.hstgr.cloud/reisekosten (Übergang; eigene Subdomain später empfohlen).
 - Push-Befehl / Branch: `git push -u origin claude/bold-galileo-o7494y` (nur nach Freigabe)
-- Besonderheiten: offen – Ausland?, Start-Steuerjahr (Vorschlag 2026), private Nutzung der BahnCard 100?
+- Besonderheiten: nur Inland (Auslandspauschalen später möglich); erstes Steuerjahr 2026.
