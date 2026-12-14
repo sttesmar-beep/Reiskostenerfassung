@@ -39,10 +39,18 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 | `REISEKOSTEN_COOKIE_SECURE` | `1` | `0` nur lokal ohne HTTPS |
 | `REISEKOSTEN_HOST` / `REISEKOSTEN_PORT` | `127.0.0.1` / `8000` | Adresse des Servers (im Container `0.0.0.0`) |
 
+## Bedienung
+1. **Grunddaten**: Beginn der doppelten Haushaltsführung, Wohn-/Arbeitsort, Entfernungen.
+2. **Neue Woche** je Aufenthalt am Arbeitsort (Abfahrt und Ankunft zu Hause); Vorschlag = letzte Woche + 7 Tage.
+   Hotelkosten laut Rechnung als Positionen (Frühstück getrennt), Belege als Foto oder PDF hochladen.
+3. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
+4. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
+5. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
+
 ## Aufbau
 | Bereich | Ordner/Dateien |
 |---|---|
-| Code | `src/reisekosten/` |
+| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `pwa.py`, `vorlagen/`, `statisch/` |
 | Tests, Testdaten-Generator, Snapshot-Helfer | `tests/` |
 | Werkzeuge/Betrieb | `tools/` (Update, Sicherung, Probe, Wiederherstellung), `deploy/`, `Dockerfile` |
 | Doku | `docs/` |

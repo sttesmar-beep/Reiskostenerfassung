@@ -1,0 +1,88 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Werbungskosten {{ jahr }}</h1>
+<p class="gedaempft">Doppelte Haushaltsführung{% if g.wohnort or g.arbeitsort %} {{ g.wohnort }} – {{ g.arbeitsort }}{% endif %}{% if g.dhf_beginn %} seit {{ g.dhf_beginn | datum }}{% endif %}.
+  Berechnet nach den Regeln in docs/steuerregeln.md. Kein Ersatz für Steuerberatung.</p>
+{% if not export %}
+<p class="kein-druck">
+  <button type="button" data-drucken>Drucken / als PDF speichern</button>
+  <a class="knopf" href="{{ basis }}/jahr/{{ jahr }}/export.zip">ZIP mit Aufstellung und Belegen</a>
+</p>
+{% endif %}
+
+<div class="karten">
+  <div class="karte"><div class="gedaempft">Werbungskosten gesamt</div><div class="wert">{{ j.gesamt | euro }}</div></div>
+  <div class="karte"><div class="gedaempft">Wochen</div><div class="wert">{{ aufenthalte | length }}</div></div>
+  <div class="karte"><div class="gedaempft">Familienheimfahrten</div><div class="wert">{{ j.familienheimfahrten }}</div></div>
+  <div class="karte"><div class="gedaempft">Bürotage</div><div class="wert">{{ j.arbeitstage }}</div></div>
+</div>
+
+{% if hinweise %}
+<div class="hinweis"><strong>Hinweise</strong><ul>{% for h in hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>
+{% endif %}
+
+<h2>WISO-Eingabehilfe</h2>
+<p class="gedaempft">Werte in der Reihenfolge der WISO-Dialoge (sinngemäß; beim ersten Übertragen die Feldnamen abgleichen).
+  „Kontrolle“-Werte rechnet WISO selbst – zum Vergleich mit dem WISO-Ergebnis.</p>
+{% for a in abschnitte %}
+<h3>{{ a.titel }}</h3>
+<p><small>{{ a.wo }}</small></p>
+<dl class="wiso">
+  {%- for f in a.felder %}
+  <dt>{{ f.bezeichnung }}{% if f.hinweis %}<small>{{ f.hinweis }}</small>{% endif %}</dt><dd>{{ f.wert }}</dd>
+  {%- endfor %}
+</dl>
+{% endfor %}
+
+<h2>Noch zu bestätigen (⚠️)</h2>
+<ul>{% for id, text in offene_regeln.items() %}<li><strong>{{ id }}</strong>: {{ text }}</li>{% endfor %}</ul>
+
+<h2>Monate</h2>
+<div class="tabelle">
+<table>
+  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
+  <tbody>
+  {%- for m in j.monate %}
+    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
+  {%- endfor %}
+  {%- if j.fahrtkosten_angesetzt != j.fahrtkosten_pauschal %}
+    <tr><td colspan="6">BahnCard statt Pauschalen (BC-02)</td><td class="zahl">{{ (j.fahrtkosten_angesetzt - j.fahrtkosten_pauschal) | euro }}</td></tr>
+  {%- endif %}
+    <tr class="summe"><td colspan="6">Werbungskosten {{ jahr }}</td><td class="zahl">{{ j.gesamt | euro }}</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Aufstellung je Woche</h2>
+{% for a in aufenthalte %}
+<section class="aufenthalt">
+  <h3>{{ a.anreise | wochentag }} {{ a.anreise | zeit }} – {{ a.abreise | wochentag }} {{ a.abreise | zeit }}{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}</h3>
+  {% if a.notiz %}<p><small>{{ a.notiz }}</small></p>{% endif %}
+  <table>
+    <tbody>
+    {%- for p in posten[a.id] %}
+      <tr><td>{{ p.datum | datum }}</td><td>{{ postenart_text[p.art] }}{% if p.km %} · {{ p.km }} km{% endif %}</td><td class="zahl">{{ p.betrag | euro }}</td></tr>
+    {%- endfor %}
+    {%- for pos in a.positionen %}
+      <tr class="gedaempft"><td></td><td><small>Rechnung: {{ positionsart_text[pos.art] }}</small></td><td class="zahl"><small>{{ pos.betrag | euro }}</small></td></tr>
+    {%- endfor %}
+    </tbody>
+  </table>
+  {% if belege[a.id] %}
+  <p><small>Belege:
+    {%- for b in belege[a.id] %} {% if export %}<a href="{{ belegnamen[b.id] }}">{{ belegnamen[b.id] }}</a>{% else %}<a href="{{ basis }}/belege/{{ b.id }}">{{ b.originalname }}</a>{% endif %}{% if not loop.last %},{% endif %}{% endfor %}</small></p>
+  {% endif %}
+</section>
+{% endfor %}
+
+{% if karten %}
+<h2>BahnCard</h2>
+<table>
+  <tbody>
+  {%- for k in karten %}<tr><td>{{ k.bezeichnung }}</td><td>{{ k.zahlungsdatum | datum }}</td><td class="zahl">{{ k.preis | euro }}</td></tr>{% endfor %}
+  <tr><td colspan="2">Vergleichspreise der Wochen (BC-03)</td><td class="zahl">{{ bahncard.vergleichspreise | euro }}</td></tr>
+  </tbody>
+</table>
+{% if kartenbelege %}<p><small>Belege:{% for b in kartenbelege %} {% if export %}<a href="{{ belegnamen[b.id] }}">{{ belegnamen[b.id] }}</a>{% else %}<a href="{{ basis }}/belege/{{ b.id }}">{{ b.originalname }}</a>{% endif %}{% endfor %}</small></p>{% endif %}
+{% endif %}
+{% endblock %}

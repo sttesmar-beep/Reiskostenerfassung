@@ -24,7 +24,7 @@ def test_startseite_nach_anmeldung(tmp_path: Path) -> None:
     assert antwort.status_code == 200
     assert "text/html" in antwort.headers["content-type"]
     assert "<h1>Übersicht</h1>" in antwort.text
-    assert "<title>Übersicht – Reisekosten</title>" in antwort.text  # noqa: RUF001 (kein doppelter Titel)
+    assert "<title>Übersicht – Reisekosten</title>" in antwort.text  # kein doppelter Titel
     assert 'action="/reisekosten/abmelden"' in antwort.text
 
 
@@ -71,5 +71,5 @@ def test_gesundheit_direkt() -> None:
 
 def test_vorlagen_maskieren_sonderzeichen() -> None:
     for text in GEMEINE_TEXTE:
-        html = rendere("anmelden.html", titel="T", fehler=text + "<script>", ziel="/x")
+        html = rendere("anmelden.html", titel="T", fehler=text + "<script>", ziel="/x", basis="")
         assert "<script>" not in html

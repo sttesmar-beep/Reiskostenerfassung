@@ -66,7 +66,7 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ---
 
 ## Dieses Projekt
-<!-- Projektstart: Schritte 1 und 2 abgeschlossen (CI grün); Schritt 3 (Sicherheit) umgesetzt 2026-12-14; Schritt 4 (Betrieb/Docker) umgesetzt, Erprobung auf dem Server offen. -->
+<!-- Projektstart: Schritte 1 und 2 abgeschlossen (CI grün); Schritt 3 (Sicherheit) umgesetzt 2026-12-14; Schritt 4 (Betrieb/Docker) umgesetzt, Erprobung auf dem Server offen. Anwendung Stufen 1–5 (Wochen, Belege, WISO-Eingabehilfe/Export, BahnCard, PWA) umgesetzt 2026-12-14. -->
 - Zweck: Erfassung eigener Dienstreisen (Angestellter) als Werbungskosten, Anlage N. Ergebnis pro Steuerjahr:
   „Eingabehilfe WISO“ (Werte in WISO-Feldreihenfolge, manuelle Übertragung – kein Import) + PDF mit Aufstellung und Belegen.
 - Nutzer: nur der Auftraggeber, eigenes Konto (Passwort-Hash, Sperre nach Fehlversuchen).

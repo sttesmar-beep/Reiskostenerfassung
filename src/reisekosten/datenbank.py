@@ -31,6 +31,62 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
     );
     CREATE INDEX sitzung_benutzer ON sitzung(benutzer_id);
     """,
+    # 2: Fachdaten. Beträge als Text (Decimal, exakt), Zeitpunkte als ISO-Text in Ortszeit.
+    """
+    CREATE TABLE grunddaten (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        dhf_beginn TEXT,
+        wohnort TEXT NOT NULL DEFAULT '',
+        arbeitsort TEXT NOT NULL DEFAULT '',
+        km_familienheimfahrt INTEGER,
+        km_arbeitsweg INTEGER,
+        fahrtkostenvariante TEXT NOT NULL DEFAULT 'pauschalen'
+    );
+    CREATE TABLE aufenthalt (
+        id INTEGER PRIMARY KEY,
+        anreise TEXT NOT NULL,
+        abreise TEXT NOT NULL,
+        unterkunft TEXT NOT NULL DEFAULT '',
+        notiz TEXT NOT NULL DEFAULT '',
+        familienheimfahrt INTEGER NOT NULL DEFAULT 1,
+        buerotage INTEGER,
+        km_arbeitsweg INTEGER,
+        gestellt_fruehstueck INTEGER NOT NULL DEFAULT 0,
+        gestellt_mittag_abend INTEGER NOT NULL DEFAULT 0,
+        erstattung_arbeitgeber TEXT NOT NULL DEFAULT '0.00',
+        vergleichspreis TEXT,
+        personen_hinweis INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX aufenthalt_abreise ON aufenthalt(abreise);
+    CREATE TABLE belegposition (
+        id INTEGER PRIMARY KEY,
+        aufenthalt_id INTEGER NOT NULL REFERENCES aufenthalt(id) ON DELETE CASCADE,
+        art TEXT NOT NULL,
+        betrag TEXT NOT NULL,
+        naechte INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX belegposition_aufenthalt ON belegposition(aufenthalt_id);
+    CREATE TABLE bahncard (
+        id INTEGER PRIMARY KEY,
+        bezeichnung TEXT NOT NULL DEFAULT '',
+        zahlungsdatum TEXT NOT NULL,
+        preis TEXT NOT NULL,
+        versteuert INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE beleg (
+        id INTEGER PRIMARY KEY,
+        aufenthalt_id INTEGER REFERENCES aufenthalt(id) ON DELETE CASCADE,
+        bahncard_id INTEGER REFERENCES bahncard(id) ON DELETE CASCADE,
+        datei TEXT NOT NULL UNIQUE,
+        originalname TEXT NOT NULL,
+        typ TEXT NOT NULL,
+        groesse INTEGER NOT NULL,
+        hochgeladen TEXT NOT NULL,
+        CHECK ((aufenthalt_id IS NULL) != (bahncard_id IS NULL))
+    );
+    CREATE INDEX beleg_aufenthalt ON beleg(aufenthalt_id);
+    CREATE INDEX beleg_bahncard ON beleg(bahncard_id);
+    """,
 )
 
 
@@ -40,7 +96,11 @@ def datenbankpfad(datenverzeichnis: Path) -> Path:
 
 def verbinde(datenverzeichnis: Path) -> sqlite3.Connection:
     datenverzeichnis.mkdir(parents=True, exist_ok=True)
-    verbindung = sqlite3.connect(datenbankpfad(datenverzeichnis), isolation_level=None)
+    # check_same_thread=False: die Verbindung entsteht im Threadpool (Abhängigkeit) und wird in der Route
+    # genutzt – je Anfrage eine eigene Verbindung, nie gleichzeitig aus zwei Threads.
+    verbindung = sqlite3.connect(
+        datenbankpfad(datenverzeichnis), isolation_level=None, check_same_thread=False
+    )
     verbindung.row_factory = sqlite3.Row
     verbindung.execute("PRAGMA foreign_keys = ON")
     verbindung.execute("PRAGMA journal_mode = WAL")

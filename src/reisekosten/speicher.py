@@ -1,0 +1,239 @@
+"""Lesen und Schreiben der Fachdaten (nur parametrisierte Abfragen)."""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+from reisekosten.berechnung import (
+    Aufenthalt,
+    BahnCard,
+    Belegposition,
+    Fahrtkostenvariante,
+    Grunddaten,
+    Positionsart,
+    pruefe_aufenthalt,
+)
+
+
+def _dez(text: str | None) -> Decimal | None:
+    return None if text is None else Decimal(text)
+
+
+def _datum(text: str | None) -> date | None:
+    return None if text is None else date.fromisoformat(text)
+
+
+# --- Grunddaten -------------------------------------------------------------------------------------
+
+
+def lade_grunddaten(db: sqlite3.Connection) -> Grunddaten:
+    z = db.execute("SELECT * FROM grunddaten WHERE id = 1").fetchone()
+    if z is None:
+        return Grunddaten()
+    return Grunddaten(
+        dhf_beginn=_datum(z["dhf_beginn"]),
+        wohnort=z["wohnort"],
+        arbeitsort=z["arbeitsort"],
+        km_familienheimfahrt=z["km_familienheimfahrt"],
+        km_arbeitsweg=z["km_arbeitsweg"],
+        fahrtkostenvariante=Fahrtkostenvariante(z["fahrtkostenvariante"]),
+    )
+
+
+def speichere_grunddaten(db: sqlite3.Connection, g: Grunddaten) -> None:
+    db.execute(
+        "INSERT INTO grunddaten (id, dhf_beginn, wohnort, arbeitsort, km_familienheimfahrt, km_arbeitsweg,"
+        " fahrtkostenvariante) VALUES (1, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(id) DO UPDATE SET dhf_beginn = excluded.dhf_beginn, wohnort = excluded.wohnort,"
+        " arbeitsort = excluded.arbeitsort, km_familienheimfahrt = excluded.km_familienheimfahrt,"
+        " km_arbeitsweg = excluded.km_arbeitsweg, fahrtkostenvariante = excluded.fahrtkostenvariante",
+        (
+            g.dhf_beginn.isoformat() if g.dhf_beginn else None,
+            g.wohnort,
+            g.arbeitsort,
+            g.km_familienheimfahrt,
+            g.km_arbeitsweg,
+            g.fahrtkostenvariante.value,
+        ),
+    )
+
+
+# --- Aufenthalte ------------------------------------------------------------------------------------
+
+
+def _positionen(db: sqlite3.Connection, aufenthalt_id: int) -> tuple[Belegposition, ...]:
+    zeilen = db.execute(
+        "SELECT id, art, betrag, naechte FROM belegposition WHERE aufenthalt_id = ? ORDER BY id",
+        (aufenthalt_id,),
+    )
+    return tuple(
+        Belegposition(Positionsart(z["art"]), Decimal(z["betrag"]), z["naechte"], z["id"]) for z in zeilen
+    )
+
+
+def _aufenthalt(db: sqlite3.Connection, z: sqlite3.Row) -> Aufenthalt:
+    return Aufenthalt(
+        id=z["id"],
+        anreise=datetime.fromisoformat(z["anreise"]),
+        abreise=datetime.fromisoformat(z["abreise"]),
+        familienheimfahrt=bool(z["familienheimfahrt"]),
+        buerotage=z["buerotage"],
+        km_arbeitsweg=z["km_arbeitsweg"],
+        gestellt_fruehstueck=z["gestellt_fruehstueck"],
+        gestellt_mittag_abend=z["gestellt_mittag_abend"],
+        erstattung_arbeitgeber=Decimal(z["erstattung_arbeitgeber"]),
+        positionen=_positionen(db, z["id"]),
+        personen_hinweis=bool(z["personen_hinweis"]),
+        unterkunft_name=z["unterkunft"],
+        notiz=z["notiz"],
+        vergleichspreis=_dez(z["vergleichspreis"]),
+    )
+
+
+def liste_aufenthalte(db: sqlite3.Connection) -> list[Aufenthalt]:
+    zeilen = db.execute("SELECT * FROM aufenthalt ORDER BY anreise, id").fetchall()
+    return [_aufenthalt(db, z) for z in zeilen]
+
+
+def lade_aufenthalt(db: sqlite3.Connection, aufenthalt_id: int) -> Aufenthalt | None:
+    z = db.execute("SELECT * FROM aufenthalt WHERE id = ?", (aufenthalt_id,)).fetchone()
+    return None if z is None else _aufenthalt(db, z)
+
+
+def speichere_aufenthalt(db: sqlite3.Connection, a: Aufenthalt) -> int:
+    """Legt an (id 0) oder ändert; Positionen werden getrennt gepflegt. Gibt die ID zurück."""
+    pruefe_aufenthalt(a)
+    werte = (
+        a.anreise.isoformat(timespec="minutes"),
+        a.abreise.isoformat(timespec="minutes"),
+        a.unterkunft_name,
+        a.notiz,
+        int(a.familienheimfahrt),
+        a.buerotage,
+        a.km_arbeitsweg,
+        a.gestellt_fruehstueck,
+        a.gestellt_mittag_abend,
+        str(a.erstattung_arbeitgeber),
+        None if a.vergleichspreis is None else str(a.vergleichspreis),
+        int(a.personen_hinweis),
+    )
+    spalten = (
+        "anreise, abreise, unterkunft, notiz, familienheimfahrt, buerotage, km_arbeitsweg,"
+        " gestellt_fruehstueck, gestellt_mittag_abend, erstattung_arbeitgeber, vergleichspreis,"
+        " personen_hinweis"
+    )
+    if a.id == 0:
+        cur = db.execute(
+            f"INSERT INTO aufenthalt ({spalten}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608  # sql-erlaubt: feste Spaltennamen
+            werte,
+        )
+        return int(cur.lastrowid or 0)
+    zuweisung = ", ".join(f"{s.strip()} = ?" for s in spalten.split(","))
+    db.execute(f"UPDATE aufenthalt SET {zuweisung} WHERE id = ?", (*werte, a.id))  # noqa: S608  # sql-erlaubt: feste Spaltennamen
+    return a.id
+
+
+def loesche_aufenthalt(db: sqlite3.Connection, aufenthalt_id: int) -> list[str]:
+    """Löscht den Aufenthalt samt Positionen und Belegeinträgen; gibt die Belegdateien zum Löschen zurück."""
+    dateien = [
+        z["datei"] for z in db.execute("SELECT datei FROM beleg WHERE aufenthalt_id = ?", (aufenthalt_id,))
+    ]
+    db.execute("DELETE FROM aufenthalt WHERE id = ?", (aufenthalt_id,))
+    return dateien
+
+
+def fuege_position_hinzu(db: sqlite3.Connection, aufenthalt_id: int, p: Belegposition) -> None:
+    db.execute(
+        "INSERT INTO belegposition (aufenthalt_id, art, betrag, naechte) VALUES (?, ?, ?, ?)",
+        (aufenthalt_id, p.art.value, str(p.betrag), p.naechte),
+    )
+
+
+def loesche_position(db: sqlite3.Connection, aufenthalt_id: int, position_id: int) -> None:
+    db.execute("DELETE FROM belegposition WHERE id = ? AND aufenthalt_id = ?", (position_id, aufenthalt_id))
+
+
+# --- BahnCard ---------------------------------------------------------------------------------------
+
+
+def liste_bahncards(db: sqlite3.Connection) -> tuple[BahnCard, ...]:
+    zeilen = db.execute("SELECT * FROM bahncard ORDER BY zahlungsdatum, id")
+    return tuple(
+        BahnCard(
+            zahlungsdatum=date.fromisoformat(z["zahlungsdatum"]),
+            preis=Decimal(z["preis"]),
+            versteuert=bool(z["versteuert"]),
+            id=z["id"],
+            bezeichnung=z["bezeichnung"],
+        )
+        for z in zeilen
+    )
+
+
+def lege_bahncard_an(db: sqlite3.Connection, b: BahnCard) -> int:
+    cur = db.execute(
+        "INSERT INTO bahncard (bezeichnung, zahlungsdatum, preis, versteuert) VALUES (?, ?, ?, ?)",
+        (b.bezeichnung, b.zahlungsdatum.isoformat(), str(b.preis), int(b.versteuert)),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def loesche_bahncard(db: sqlite3.Connection, bahncard_id: int) -> list[str]:
+    dateien = [
+        z["datei"] for z in db.execute("SELECT datei FROM beleg WHERE bahncard_id = ?", (bahncard_id,))
+    ]
+    db.execute("DELETE FROM bahncard WHERE id = ?", (bahncard_id,))
+    return dateien
+
+
+# --- Belege -----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Beleg:
+    id: int
+    aufenthalt_id: int | None
+    bahncard_id: int | None
+    datei: str  # relativ zum Datenverzeichnis, z. B. belege/2026/<uuid>.pdf
+    originalname: str
+    typ: str
+    groesse: int
+    hochgeladen: str
+
+
+def _beleg(z: sqlite3.Row) -> Beleg:
+    return Beleg(
+        z["id"],
+        z["aufenthalt_id"],
+        z["bahncard_id"],
+        z["datei"],
+        z["originalname"],
+        z["typ"],
+        z["groesse"],
+        z["hochgeladen"],
+    )
+
+
+def lege_beleg_an(db: sqlite3.Connection, b: Beleg) -> int:
+    cur = db.execute(
+        "INSERT INTO beleg (aufenthalt_id, bahncard_id, datei, originalname, typ, groesse, hochgeladen)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (b.aufenthalt_id, b.bahncard_id, b.datei, b.originalname, b.typ, b.groesse, b.hochgeladen),
+    )
+    return int(cur.lastrowid or 0)
+
+
+def liste_belege(db: sqlite3.Connection) -> list[Beleg]:
+    return [_beleg(z) for z in db.execute("SELECT * FROM beleg ORDER BY id")]
+
+
+def lade_beleg(db: sqlite3.Connection, beleg_id: int) -> Beleg | None:
+    z = db.execute("SELECT * FROM beleg WHERE id = ?", (beleg_id,)).fetchone()
+    return None if z is None else _beleg(z)
+
+
+def loesche_beleg(db: sqlite3.Connection, beleg_id: int) -> None:
+    db.execute("DELETE FROM beleg WHERE id = ?", (beleg_id,))

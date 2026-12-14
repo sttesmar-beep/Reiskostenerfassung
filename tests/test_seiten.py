@@ -1,0 +1,392 @@
+"""Fachliche Seiten über den Testclient: Anmeldepflicht, Eingaben, Belege, Steuerjahr, Export."""
+
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from reisekosten import belege, pwa, routen
+from reisekosten.app import innere_app
+from tests.hilfen import anmelden, client, erzeuge_app, mit_konto
+from tests.testdaten import GEMEINE_TEXTE
+
+# Erfundene Belege (BL-02): nur Signaturen echter Formate, keine echten Inhalte
+PDF = b"%PDF-1.4\n% erfundener Testbeleg\n%%EOF\n"
+PNG = pwa.icon_png(16)
+
+IBIS_WOCHE = {
+    "anreise": "2026-09-21T07:30",
+    "abreise": "2026-09-24T17:00",
+    "unterkunft": "Hotel Test",
+    "familienheimfahrt": "1",
+    "gestellt_fruehstueck": "0",
+    "gestellt_mittag_abend": "0",
+}
+
+
+@pytest.fixture
+def app(tmp_path: Path) -> FastAPI:
+    mit_konto(tmp_path)
+    return erzeuge_app(tmp_path)
+
+
+@pytest.fixture
+def c(app: FastAPI) -> TestClient:
+    testclient = client(app)
+    assert anmelden(testclient) == 303
+    return testclient
+
+
+def _grunddaten(c: TestClient, **anders: str) -> None:
+    daten = {
+        "dhf_beginn": "2026-09-15",
+        "wohnort": "Wohnort",
+        "arbeitsort": "Arbeitsort",
+        "km_familienheimfahrt": "390",
+        "km_arbeitsweg": "2",
+        "fahrtkostenvariante": "pauschalen",
+    } | anders
+    assert c.post("/grunddaten", data=daten).status_code == 303
+
+
+def _woche(c: TestClient, **anders: str) -> int:
+    antwort = c.post("/aufenthalte", data=IBIS_WOCHE | anders)
+    assert antwort.status_code == 303, antwort.text
+    treffer = re.search(r"/aufenthalte/(\d+)$", antwort.headers["location"])
+    assert treffer
+    return int(treffer.group(1))
+
+
+def _ibis(c: TestClient, nr: int) -> None:
+    for art, betrag in (("uebernachtung", "166,95"), ("fruehstueck", "40,50"), ("city_tax", "6,00")):
+        assert c.post(f"/aufenthalte/{nr}/positionen", data={"art": art, "betrag": betrag}).status_code == 303
+
+
+# --- Anmeldepflicht ---------------------------------------------------------------------------------
+
+
+def _fachrouten() -> list[tuple[str, str]]:
+    return [
+        (
+            methode,
+            r.path.replace("{aufenthalt_id}", "1")
+            .replace("{position_id}", "1")
+            .replace("{beleg_id}", "1")
+            .replace("{bahncard_id}", "1")
+            .replace("{jahr}", "2026"),
+        )
+        for r in routen.router.routes
+        if isinstance(r, APIRoute)
+        for methode in sorted(r.methods or ())
+    ]
+
+
+def test_alle_fachrouten_erfasst() -> None:
+    assert len(_fachrouten()) == 19  # neue Route? Hier bewusst erhöhen.
+
+
+@pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
+def test_ohne_anmeldung_nur_weiterleitung(app: FastAPI, methode: str, pfad: str) -> None:
+    antwort = client(app).request(methode, pfad, data={"x": "1"} if methode == "POST" else None)
+    assert antwort.status_code == 303
+    assert antwort.headers["location"] == "/reisekosten/anmelden"
+
+
+def test_oeffentlich_nur_pwa_und_statisches(app: FastAPI) -> None:
+    c = client(app)
+    manifest = c.get("/manifest.webmanifest")
+    assert manifest.json()["scope"] == "/reisekosten/"
+    assert manifest.json()["start_url"] == "/reisekosten/"
+    assert "/reisekosten/statisch/stil.css" in c.get("/sw.js").text
+    assert c.get("/statisch/stil.css").status_code == 200
+    assert c.get("/statisch/app.js").status_code == 200
+    assert c.get("/statisch/../app.py").status_code == 404
+    for groesse in (192, 512):
+        png = c.get(f"/icon-{groesse}.png").content
+        assert png.startswith(b"\x89PNG\r\n\x1a\n")
+        assert int.from_bytes(png[16:20]) == groesse
+
+
+# --- Grunddaten und Wochen --------------------------------------------------------------------------
+
+
+def test_grunddaten_speichern_und_anzeigen(c: TestClient) -> None:
+    assert "Bitte zuerst die" in c.get("/").text
+    _grunddaten(c)
+    seite = c.get("/grunddaten").text
+    assert 'value="2026-09-15"' in seite
+    assert "Verpflegung bis 14.12.2026" in seite
+    assert "Bitte zuerst die" not in c.get("/").text
+
+
+@pytest.mark.parametrize(
+    "falsch",
+    [
+        {"km_familienheimfahrt": "-3"},
+        {"dhf_beginn": "2026-02-30"},
+        {"fahrtkostenvariante": "beides"},
+        {"wohnort": "x" * 101},
+    ],
+)
+def test_grunddaten_fehler_behalten_eingaben(c: TestClient, falsch: dict[str, str]) -> None:
+    daten = {
+        "dhf_beginn": "2026-09-15",
+        "wohnort": "Wo'hn\"ort",
+        "arbeitsort": "",
+        "km_familienheimfahrt": "390",
+        "km_arbeitsweg": "",
+        "fahrtkostenvariante": "pauschalen",
+    } | falsch
+    antwort = c.post("/grunddaten", data=daten)
+    assert antwort.status_code == 400
+    assert 'role="alert"' in antwort.text
+    assert 'value="Wo&#39;hn&#34;ort"' in antwort.text or len(daten["wohnort"]) > 100
+
+
+def test_ibis_woche_ergebnis(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c)
+    _ibis(c, nr)
+    seite = c.get(f"/aufenthalte/{nr}").text
+    assert "Mo 21.09.2026 – Do 24.09.2026" in seite
+    assert seite.count("Verpflegung An-/Abreisetag") == 2
+    assert "172,95 €" in seite  # Unterkunft ohne Frühstück, mit City Tax
+    assert "148,20 €" in seite  # Familienheimfahrt 390 km
+    jahr = c.get("/jahr/2026").text
+    assert "84,00 €" in jahr
+    assert "172,95 €" in jahr
+    assert "Hotel Test" in c.get("/?jahr=2026").text
+
+
+def test_neue_woche_schlaegt_folgewoche_vor(c: TestClient) -> None:
+    _woche(c, unterkunft="Stammhotel")
+    seite = c.get("/aufenthalte/neu").text
+    assert 'value="2026-09-28T07:30"' in seite
+    assert 'value="Stammhotel"' in seite
+
+
+@pytest.mark.parametrize(
+    ("falsch", "meldung"),
+    [
+        ({"abreise": "2026-09-21T23:00"}, "Abreise muss nach dem Anreisetag"),
+        ({"abreise": "2026-09-20T23:00"}, "Abreise muss nach dem Anreisetag"),
+        ({"anreise": ""}, "Anreise: bitte Datum und Uhrzeit"),
+        ({"buerotage": "9"}, "Bürotage müssen zwischen"),
+        ({"erstattung": "-5"}, "Erstattung: Betrag zwischen"),
+        ({"abreise": "2026-12-24T10:00"}, "höchstens 60 Tage"),
+    ],
+)
+def test_woche_ungueltig(c: TestClient, falsch: dict[str, str], meldung: str) -> None:
+    antwort = c.post("/aufenthalte", data=IBIS_WOCHE | falsch)
+    assert antwort.status_code == 400
+    assert meldung in antwort.text
+    assert "Noch keine Aufenthalte" in c.get("/?jahr=2026").text
+
+
+def test_gemeine_texte_werden_maskiert(c: TestClient) -> None:
+    for text in GEMEINE_TEXTE:
+        nr = _woche(c, unterkunft=text[:150] + "<b>x</b>", notiz=text[:400])
+        seite = c.get(f"/aufenthalte/{nr}").text
+        assert "<b>x</b>" not in seite
+        assert c.get("/jahr/2026").status_code == 200
+
+
+def test_woche_aendern_und_loeschen(c: TestClient, tmp_path: Path) -> None:
+    nr = _woche(c)
+    assert c.post(f"/aufenthalte/{nr}", data=IBIS_WOCHE | {"unterkunft": "Anderes Hotel"}).status_code == 303
+    assert "Anderes Hotel" in c.get(f"/aufenthalte/{nr}").text
+    c.post(f"/aufenthalte/{nr}/belege", files={"dateien": ("r.pdf", PDF, "application/pdf")})
+    datei = next((tmp_path / "belege").rglob("*.pdf"))
+    assert c.post(f"/aufenthalte/{nr}/loeschen", data={}).status_code == 400  # ohne Häkchen
+    assert c.post(f"/aufenthalte/{nr}/loeschen", data={"bestaetigt": "1"}).status_code == 303
+    assert c.get(f"/aufenthalte/{nr}").status_code == 404
+    assert not datei.exists()
+
+
+def test_position_inkl_fruehstueck_naechte_automatisch(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c)
+    c.post(f"/aufenthalte/{nr}/positionen", data={"art": "uebernachtung_inkl_fruehstueck", "betrag": "300"})
+    assert "(3 Nächte)" in c.get(f"/aufenthalte/{nr}").text
+    assert "283,20 €" in c.get(f"/aufenthalte/{nr}").text  # 300 − 3 × 5,60 (UK-02)
+    assert c.post(f"/aufenthalte/{nr}/positionen", data={"art": "erfunden", "betrag": "1"}).status_code == 400
+
+
+# --- Belege -----------------------------------------------------------------------------------------
+
+
+def test_beleg_hochladen_und_abrufen(c: TestClient, tmp_path: Path) -> None:
+    """UK-05: mehrere Belege je Aufenthalt."""
+    nr = _woche(c)
+    antwort = c.post(
+        f"/aufenthalte/{nr}/belege",
+        files=[
+            ("dateien", ("Rechnung ibis'%_;.pdf", PDF, "application/pdf")),
+            ("dateien", ("foto.png", PNG, "image/png")),
+        ],
+    )
+    assert antwort.status_code == 303
+    dateien = sorted(
+        p.relative_to(tmp_path).as_posix() for p in (tmp_path / "belege").rglob("*") if p.is_file()
+    )
+    assert len(dateien) == 2
+    assert all(re.fullmatch(r"belege/2026/[0-9a-f]{32}\.(pdf|png)", d) for d in dateien)
+    assert all((tmp_path / d).stat().st_mode & 0o777 == 0o600 for d in dateien)
+    beleg = c.get("/belege/1")
+    assert beleg.content == PDF
+    assert beleg.headers["content-type"] == "application/pdf"
+    assert "sandbox" in beleg.headers["content-security-policy"]
+    assert beleg.headers["content-disposition"].startswith("inline")
+    assert "Rechnung_ibis" in beleg.headers["content-disposition"]
+
+
+@pytest.mark.parametrize(
+    "inhalt", [b"MZ\x90\x00 ausfuehrbar", b"<html><script>alert(1)</script>", b"", b"%PD"]
+)
+def test_beleg_falscher_typ_abgelehnt(c: TestClient, tmp_path: Path, inhalt: bytes) -> None:
+    nr = _woche(c)
+    antwort = c.post(f"/aufenthalte/{nr}/belege", files={"dateien": ("echt.pdf", inhalt, "application/pdf")})
+    assert antwort.status_code == 400
+    assert "Nur PDF, JPEG, PNG" in antwort.text
+    assert not list((tmp_path / "belege").rglob("*.*")) if (tmp_path / "belege").exists() else True
+
+
+def test_beleg_zu_gross_hinterlaesst_nichts(
+    c: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(belege, "MAX_GROESSE", 1000)
+    nr = _woche(c)
+    antwort = c.post(
+        f"/aufenthalte/{nr}/belege", files={"dateien": ("gross.pdf", PDF + b"x" * 5000, "application/pdf")}
+    )
+    assert antwort.status_code == 400
+    assert "größer als" in antwort.text
+    assert not [p for p in (tmp_path / "belege").rglob("*") if p.is_file()]
+
+
+def test_beleg_ohne_datei(c: TestClient) -> None:
+    nr = _woche(c)
+    assert c.post(f"/aufenthalte/{nr}/belege", data={"x": "1"}).status_code == 400
+
+
+def test_beleg_loeschen(c: TestClient, tmp_path: Path) -> None:
+    nr = _woche(c)
+    c.post(f"/aufenthalte/{nr}/belege", files={"dateien": ("r.pdf", PDF, "application/pdf")})
+    datei = next((tmp_path / "belege").rglob("*.pdf"))
+    assert c.post("/belege/1/loeschen").status_code == 303
+    assert not datei.exists()
+    assert c.get("/belege/1").status_code == 404
+
+
+def test_belegpfad_nur_unter_belege(tmp_path: Path) -> None:
+    with pytest.raises(belege.BelegAbgelehnt):
+        belege.pfad(tmp_path, "../reisekosten.sqlite3")
+    with pytest.raises(belege.BelegAbgelehnt):
+        belege.pfad(tmp_path, "reisekosten.sqlite3")
+
+
+def test_fehlende_belegdatei(c: TestClient, tmp_path: Path) -> None:
+    nr = _woche(c)
+    c.post(f"/aufenthalte/{nr}/belege", files={"dateien": ("r.pdf", PDF, "application/pdf")})
+    next((tmp_path / "belege").rglob("*.pdf")).unlink()
+    assert c.get("/belege/1").status_code == 404
+
+
+# --- BahnCard ---------------------------------------------------------------------------------------
+
+
+def test_bahncard_variante(c: TestClient) -> None:
+    _grunddaten(c)
+    _woche(c, vergleichspreis="250,00")
+    karte = {
+        "bezeichnung": "BahnCard 100",
+        "zahlungsdatum": "2026-10-31",
+        "preis": "4.899,00",
+        "versteuert": "1",
+    }
+    assert c.post("/bahncard", data=karte).status_code == 303
+    seite = c.get("/bahncard").text
+    assert "4.899,00 €" in seite
+    assert "⚠️ 5.1 %" in seite  # 250 von 4.899 € (BC-03)
+    pauschal = c.get("/jahr/2026").text
+    assert "BahnCard statt Pauschalen" not in pauschal
+    _grunddaten(c, fahrtkostenvariante="bahncard")
+    mit_karte = c.get("/jahr/2026").text
+    assert "BahnCard statt Pauschalen" in mit_karte
+    assert "Tatsächliche Kosten öffentliche Verkehrsmittel" in mit_karte
+    assert c.post("/bahncard", data=karte | {"preis": "abc"}).status_code == 400
+    assert c.post("/bahncard/1/loeschen", data={"bestaetigt": "1"}).status_code == 303
+    assert "Noch keine Karte" in c.get("/bahncard").text
+
+
+# --- Steuerjahr und Export --------------------------------------------------------------------------
+
+
+def test_export_zip(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c, unterkunft='=HYPERLINK("x")')
+    _ibis(c, nr)
+    c.post(f"/aufenthalte/{nr}/belege", files={"dateien": ("Rechnung.pdf", PDF, "application/pdf")})
+    antwort = c.get("/jahr/2026/export.zip")
+    assert antwort.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(antwort.content)) as z:
+        namen = sorted(z.namelist())
+        assert namen[:2] == ["aufstellung.csv", "aufstellung.html"]
+        assert namen[2] == f"belege/2026-09-21_aufenthalt-{nr}_beleg-1_Rechnung.pdf"
+        assert z.read(namen[2]) == PDF
+        html = z.read("aufstellung.html").decode()
+        assert "<style>" in html and "/reisekosten/" not in html  # eigenständig
+        assert f'href="{namen[2]}"' in html
+        csv = z.read("aufstellung.csv").decode("utf-8-sig")
+    assert "'=HYPERLINK" in csv  # keine Formel beim Öffnen
+    zeilen = csv.splitlines()
+    assert zeilen[-1].endswith(";407,43")  # 84 + 172,95 + 148,20 + 3 × 0,76
+    betraege = [z.rsplit(";", 1)[1] for z in zeilen[1:-1]]
+    assert sum(float(b.replace(",", ".")) for b in betraege) == pytest.approx(407.43)
+
+
+def test_jahr_ohne_saetze(c: TestClient) -> None:
+    seite = c.get("/jahr/2031")
+    assert seite.status_code == 404
+    assert "2031" in seite.text
+    assert c.get("/jahr/1800").status_code == 404
+    assert "2031" in c.get("/?jahr=2031").text
+
+
+def test_aufstellung_druckbar(c: TestClient) -> None:
+    seite = c.get("/jahr/2026").text
+    assert "data-drucken" in seite
+    assert "1. Doppelte Haushaltsführung" in seite
+    assert "2. Wege zur Arbeit" in seite
+    assert "3. Reisekosten" in seite
+
+
+def test_seiten_ohne_inline_skripte(c: TestClient) -> None:
+    """CSP verbietet Inline-Skripte/-Stile: keine <script> ohne src, keine style-Attribute."""
+    _grunddaten(c)
+    nr = _woche(c)
+    for pfad in (
+        "/",
+        "/grunddaten",
+        "/aufenthalte/neu",
+        f"/aufenthalte/{nr}",
+        "/bahncard",
+        "/jahr/2026",
+        "/anmelden",
+    ):
+        html = c.get(pfad).text
+        assert "<script>" not in html
+        assert " style=" not in html
+        assert "<style" not in html
+
+
+def test_innere_app_hat_statische_dateien(app: FastAPI) -> None:
+    namen = {getattr(r, "name", "") for r in innere_app(app).routes}
+    assert "statisch" in namen

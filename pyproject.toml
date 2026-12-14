@@ -36,6 +36,8 @@ src = ["src", "tests"]
 # E/F/W: Fehler, B: typische Fallen, I: Importreihenfolge, UP: moderne Syntax,
 # S: Sicherheit (u. a. SQL-Zusammenbau), T20: kein print, DTZ: Zeitzonen, RUF: ruff-eigene Regeln
 select = ["E", "F", "W", "B", "I", "UP", "S", "T20", "DTZ", "RUF"]
+# Deutsche Texte nutzen absichtlich den Gedankenstrich (–); RUF001-003 würden ihn als „mehrdeutig“ melden.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]  # assert ist in Tests erlaubt

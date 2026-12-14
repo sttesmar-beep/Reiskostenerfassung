@@ -55,3 +55,25 @@ def test_keine_geheimnisse_im_repository() -> None:
 def test_datenordner_wird_ignoriert() -> None:
     zeilen = (WURZEL / ".gitignore").read_text("utf-8").splitlines()
     assert "daten/" in zeilen
+
+
+# Regeln ohne eigene Berechnung (Begründung je Eintrag)
+_REGELN_OHNE_RECHNUNG = {
+    "DHF-01": "Voraussetzung, prüft der Nutzer (Hinweis in der WISO-Eingabehilfe)",
+    "VP-06": "Dienstreisen derzeit nicht erfasst",
+    "DR-01": "Dienstreisen derzeit nicht erfasst; Satz steht in steuersaetze.py",
+    "BL-01": "App löscht Belege nie automatisch (nur auf Wunsch, test_seiten)",
+    "BL-02": "Projektregel, geprüft durch test_keine_echten_belege_im_repository",
+}
+
+
+@pytest.mark.repository  # docs/ liegt nicht im Image
+def test_jede_steuerregel_hat_einen_test() -> None:
+    """CLAUDE.md: die App rechnet nur nach gelisteten Regeln, je Regel ein Test."""
+    regeln = set(
+        re.findall(r"^\| ([A-Z]{2,3}-\d{2}) \|", (WURZEL / "docs/steuerregeln.md").read_text("utf-8"), re.M)
+    )
+    tests = "\n".join(p.read_text("utf-8") for p in (WURZEL / "tests").glob("test_*.py"))
+    assert len(regeln) >= 25
+    ohne_test = sorted(r for r in regeln - set(_REGELN_OHNE_RECHNUNG) if r not in tests)
+    assert ohne_test == []

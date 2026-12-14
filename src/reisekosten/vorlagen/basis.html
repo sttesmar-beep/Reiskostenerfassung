@@ -1,11 +1,31 @@
+{%- set export = export is defined and export -%}
 <!DOCTYPE html>
 <html lang="de">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ titel }} – Reisekosten</title>
+  {%- if export %}
+  <style>{{ stil | safe }}</style>
+  {%- else %}
+  <link rel="stylesheet" href="{{ basis }}/statisch/stil.css">
+  <link rel="manifest" href="{{ basis }}/manifest.webmanifest">
+  <link rel="icon" href="{{ basis }}/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="{{ basis }}/icon-192.png">
+  <meta name="theme-color" content="#0b5cad">
+  <script src="{{ basis }}/statisch/app.js" defer></script>
+  {%- endif %}
 </head>
-<body>
+<body{% if not export %} data-sw="{{ basis }}/sw.js" data-scope="{{ basis }}/"{% endif %}>
+  {%- if not export and aktiv is defined and aktiv %}
+  <nav class="haupt" aria-label="Hauptmenü">
+    <ul>
+      {%- for ziel, vorlage, text in [("/", "start.html", "Übersicht"), ("/aufenthalte/neu", "aufenthalt.html", "Neue Woche"), ("/bahncard", "bahncard.html", "BahnCard"), ("/grunddaten", "grunddaten.html", "Grunddaten")] %}
+      <li><a href="{{ basis }}{{ ziel }}"{% if aktiv == vorlage %} aria-current="page"{% endif %}>{{ text }}</a></li>
+      {%- endfor %}
+    </ul>
+  </nav>
+  {%- endif %}
   <main>
     {% block inhalt %}{% endblock %}
   </main>

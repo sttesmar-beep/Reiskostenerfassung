@@ -20,6 +20,8 @@ Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14, Steuerjahr 202
 | DHF-02 | Unterkunftskosten am Arbeitsort (Inland): tatsächliche Kosten, höchstens je Monat | 1.000 € | ✅ | [1], [3] |
 | DHF-03 | Verpflegungspauschalen nur in den ersten 3 Monaten nach Beginn der DHF | 15.09.–14.12.2026 | ✅ | [2], [4] |
 | DHF-04 | Eine Familienheimfahrt pro Woche, Entfernungspauschale je Entfernungskilometer | 0,38 € ab km 1 | ✅ | [2], [5] |
+| DHF-06 | Familienheimfahrt zählt in der Kalenderwoche (ISO) der Rückfahrt; zweite Rückfahrt derselben Woche nicht angesetzt | – | – (fachlich, folgt aus DHF-04) | [2] |
+| DHF-07 | Unterkunftskosten zählen im Monat der Anreise (für die Monatsgrenze DHF-02) | – | – (fachlich) | – |
 | DHF-05 | Statt Pauschale höhere tatsächliche Kosten öffentlicher Verkehrsmittel für Familienheimfahrten | – | ⚠️ | – |
 
 ## Verpflegung
@@ -29,6 +31,7 @@ Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14, Steuerjahr 202
 | VP-02 | Abwesenheit 24 h (voller Kalendertag) | 28 € | ✅ | [4], [6] |
 | VP-03 | Kürzung bei gestellter Mahlzeit: Frühstück 20 %, Mittag-/Abendessen je 40 % der 24-h-Pauschale | 5,60 € / 11,20 € | ✅ | [6], [7] |
 | VP-04 | Kürzung nur, wenn Arbeitgeber (oder Dritter auf dessen Veranlassung) die Mahlzeit stellt; selbst gebucht und bezahlt → keine Kürzung | – | ✅ | [7], [8] |
+| VP-07 | Kürzungen höchstens bis zur Höhe der Pauschalen des Aufenthalts (nie negativ) | – | ✅ | [7] |
 | VP-05 | Steuerfreie Erstattung des Arbeitgebers wird abgezogen (derzeit 0 €) | – | ✅ | [9] |
 | VP-06 | Dienstreise: Pauschale höchstens 3 Monate am selben Einsatzort | – | ✅ | [9] |
 
@@ -45,6 +48,7 @@ Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14, Steuerjahr 202
 | ID | Regel | Wert 2026 | Status | Quelle |
 |---|---|---|---|---|
 | AW-01 | Wege Unterkunft → erste Tätigkeitsstätte: Entfernungspauschale je Arbeitstag und Entfernungskilometer | 0,38 € ab km 1 | ✅ | [5] |
+| AW-02 | Bürotage automatisch = alle Tage nach dem Anreisetag bis einschließlich Abreisetag (Anreisetag gehört zur Hinfahrt); je Woche von Hand änderbar | – | ⚠️ | – (Annahme der App) |
 | BC-01 | Vom Arbeitgeber gestellte, voll versteuerte BahnCard 100 gilt als eigener Aufwand und ist beruflich ansetzbar | 4.899 € | ⚠️ | [10], [11] |
 | BC-02 | Kein Doppelansatz: BahnCard-Kosten und Pauschalen für dieselben Fahrten nicht zusammen; App zeigt beide Varianten, Auswahl durch den Nutzer | – | – (fachlich) | – |
 | BC-03 | Selbst gekaufte BahnCard 100: voll absetzbar im Zahlungsjahr, wenn sich die Karte beruflich amortisiert; private Nutzung dann unerheblich | – | ✅ | [12], [13] |

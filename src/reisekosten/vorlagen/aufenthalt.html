@@ -1,0 +1,116 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+{% set ziel = basis ~ ("/aufenthalte/" ~ aufenthalt.id if aufenthalt else "/aufenthalte") %}
+<h1>{% if aufenthalt %}{{ aufenthalt.anreise | wochentag }} {{ aufenthalt.anreise | datum }} – {{ aufenthalt.abreise | wochentag }} {{ aufenthalt.abreise | datum }}{% else %}Neue Woche am Arbeitsort{% endif %}</h1>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+{% if hinweise %}<div class="hinweis"><ul>{% for h in hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
+
+{% if aufenthalt %}
+<h2 id="ergebnis">Ergebnis</h2>
+<div class="tabelle">
+<table>
+  <thead><tr><th>Datum</th><th>Posten</th><th class="zahl">Betrag</th></tr></thead>
+  <tbody>
+  {%- for p in posten %}
+    <tr><td>{{ p.datum | wochentag }} {{ p.datum | datum }}</td><td>{{ postenart_text[p.art] }}{% if p.km %} ({{ p.km }} km){% endif %}</td><td class="zahl">{{ p.betrag | euro }}</td></tr>
+  {%- endfor %}
+    <tr class="summe"><td></td><td>Summe (vor Monatsgrenze Unterkunft)</td><td class="zahl">{{ summe | euro }}</td></tr>
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2>{% if aufenthalt %}Angaben{% else %}Anreise und Abreise{% endif %}</h2>
+<form method="post" action="{{ ziel }}" class="raster">
+  <label>Abfahrt zu Hause
+    <input type="datetime-local" name="anreise" value="{{ werte.anreise }}" required>
+  </label>
+  <label>Ankunft zu Hause
+    <input type="datetime-local" name="abreise" value="{{ werte.abreise }}" required>
+  </label>
+  <label class="breit">Unterkunft (Hotel)
+    <input name="unterkunft" value="{{ werte.unterkunft }}" maxlength="200">
+  </label>
+  <label class="haken breit"><input type="checkbox" name="familienheimfahrt" value="1"{% if werte.familienheimfahrt == "1" %} checked{% endif %}>
+    <span>Rückfahrt ist Familienheimfahrt (höchstens eine je Woche)</span></label>
+  <label>Bürotage
+    <input name="buerotage" value="{{ werte.buerotage }}" inputmode="numeric" placeholder="automatisch">
+    <small>Leer = alle Tage außer dem Anreisetag (AW-02).</small>
+  </label>
+  <label>Entfernung Unterkunft–Büro (km)
+    <input name="km_arbeitsweg" value="{{ werte.km_arbeitsweg }}" inputmode="numeric" placeholder="{{ grunddaten.km_arbeitsweg if grunddaten.km_arbeitsweg is not none else 'aus Grunddaten' }}">
+    <small>Leer = Wert aus den Grunddaten.</small>
+  </label>
+  <label>Vom Arbeitgeber gestellte Frühstücke
+    <input name="gestellt_fruehstueck" value="{{ werte.gestellt_fruehstueck }}" inputmode="numeric">
+    <small>Selbst bezahltes Hotelfrühstück zählt nicht (VP-04).</small>
+  </label>
+  <label>Gestellte Mittag-/Abendessen
+    <input name="gestellt_mittag_abend" value="{{ werte.gestellt_mittag_abend }}" inputmode="numeric">
+  </label>
+  <label>Steuerfreie Erstattung Arbeitgeber (€)
+    <input name="erstattung" value="{{ werte.erstattung }}" inputmode="decimal" placeholder="0,00">
+  </label>
+  <label>Vergleichspreis Bahn hin + zurück (€)
+    <input name="vergleichspreis" value="{{ werte.vergleichspreis }}" inputmode="decimal" placeholder="Flexpreis">
+    <small>Für die BahnCard-Amortisation (BC-03), optional.</small>
+  </label>
+  <label class="haken breit"><input type="checkbox" name="personen_hinweis" value="1"{% if werte.personen_hinweis == "1" %} checked{% endif %}>
+    <span>Rechnung für mehrere Personen (UK-04: nur Einzelzimmerkosten ansetzen)</span></label>
+  <label class="breit">Notiz
+    <textarea name="notiz" rows="2" maxlength="500">{{ werte.notiz }}</textarea>
+  </label>
+  <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% else %}Anlegen{% endif %}</button></p>
+</form>
+
+{% if aufenthalt %}
+<h2 id="kosten">Hotelkosten laut Rechnung</h2>
+{% if aufenthalt.positionen %}
+<div class="tabelle">
+<table>
+  <tbody>
+  {%- for p in aufenthalt.positionen %}
+    <tr><td>{{ positionsarten[p.art] }}{% if p.naechte %} ({{ p.naechte }} Nächte){% endif %}</td><td class="zahl">{{ p.betrag | euro }}</td>
+      <td><form method="post" action="{{ ziel }}/positionen/{{ p.id }}/loeschen" class="inline" data-rueckfrage="Position löschen?"><button type="submit" class="leise">Entfernen</button></form></td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+<form method="post" action="{{ ziel }}/positionen" class="zeile">
+  <label>Art
+    <select name="art">
+      {%- for wert, text in positionsarten.items() %}<option value="{{ wert.value }}">{{ text }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Betrag (€)<input name="betrag" inputmode="decimal" required placeholder="0,00"></label>
+  <label>Nächte<input name="naechte" inputmode="numeric" placeholder="nur bei inkl. Frühstück"></label>
+  <button type="submit">Hinzufügen</button>
+</form>
+<p class="gedaempft">Frühstück getrennt erfassen – es wird nicht angesetzt (UK-01). City Tax zählt zur Unterkunft (UK-03).</p>
+
+<h2 id="belege">Belege</h2>
+{% if belege %}
+<ul>
+  {%- for b in belege %}
+  <li><a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a> <small>({{ (b.groesse / 1024) | round(0) | int }} KB)</small>
+    <form method="post" action="{{ basis }}/belege/{{ b.id }}/loeschen" class="inline" data-rueckfrage="Beleg endgültig löschen?"><button type="submit" class="leise">Löschen</button></form></li>
+  {%- endfor %}
+</ul>
+{% else %}<p class="gedaempft">Noch keine Belege.</p>{% endif %}
+<form method="post" action="{{ ziel }}/belege" enctype="multipart/form-data" class="zeile">
+  <label>Foto oder PDF (Hotelrechnung, Ticket)
+    <input type="file" name="dateien" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic" multiple required>
+  </label>
+  <button type="submit">Hochladen</button>
+</form>
+
+<details class="kein-druck">
+  <summary>Woche löschen</summary>
+  <form method="post" action="{{ ziel }}/loeschen" class="zeile" data-rueckfrage="Woche mit allen Belegen endgültig löschen?">
+    <label class="haken"><input type="checkbox" name="bestaetigt" value="1" required><span>Ja, mit allen Kosten und Belegen löschen</span></label>
+    <button type="submit" class="gefahr">Löschen</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

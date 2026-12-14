@@ -19,7 +19,7 @@ GEMEINE_TEXTE: tuple[str, ...] = (
     "a_b",
     "; DROP TABLE reise; --",
     "Übernachtung Größe Straße",
-    "Ærø – Śląsk – 東京",  # noqa: RUF001 (Gedankenstrich ist Absicht)
+    "Ærø – Śląsk – 東京",  # Gedankenstrich ist Absicht
     "x" * 500,
 )
 

@@ -3,21 +3,20 @@
 from __future__ import annotations
 
 import logging
-import sqlite3
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, Form, Request
+from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
 
 from reisekosten import __doc__ as beschreibung
+from reisekosten import pwa, routen
 from reisekosten.anmeldung import (
     SITZUNGSDAUER,
     AnmeldeFehler,
-    Benutzer,
     KontoGesperrt,
-    benutzer_zur_sitzung,
     jetzt_utc,
     melde_ab,
     melde_an,
@@ -26,10 +25,18 @@ from reisekosten.datenbank import migriere, verbinde
 from reisekosten.einstellungen import Einstellungen, lade_einstellungen
 from reisekosten.protokoll import richte_logging_ein
 from reisekosten.seiten import rendere
+from reisekosten.web import (
+    COOKIE_NAME,
+    Db,
+    NichtAngemeldet,
+    angemeldeter_benutzer,
+    einstellungen,
+    pfad,
+)
+
+__all__ = ["COOKIE_NAME", "Db", "erstelle_app", "innere_app"]
 
 log = logging.getLogger(__name__)
-
-COOKIE_NAME = "reisekosten_sitzung"
 
 SICHERHEITS_HEADER = {
     "Content-Security-Policy": (
@@ -41,29 +48,9 @@ SICHERHEITS_HEADER = {
 }
 
 
-def _einstellungen(request: Request) -> Einstellungen:
-    wert: Einstellungen = request.app.state.einstellungen
-    return wert
-
-
-def _db(request: Request) -> Iterator[sqlite3.Connection]:
-    verbindung = verbinde(_einstellungen(request).datenverzeichnis)
-    try:
-        yield verbindung
-    finally:
-        verbindung.close()
-
-
-Db = Annotated[sqlite3.Connection, Depends(_db)]
-
-
-def _pfad(request: Request, ziel: str) -> str:
-    """Pfad inklusive Unterpfad hinter Traefik (relativ zum Host, kein fremder Host möglich)."""
-    return f"{request.scope.get('root_path', '')}{ziel}"
-
-
-def _angemeldeter_benutzer(request: Request, db: Db) -> Benutzer | None:
-    return benutzer_zur_sitzung(db, request.cookies.get(COOKIE_NAME), request.app.state.uhr)
+_einstellungen = einstellungen
+_pfad = pfad
+_angemeldeter_benutzer = angemeldeter_benutzer
 
 
 def gesundheit() -> dict[str, str]:
@@ -71,24 +58,15 @@ def gesundheit() -> dict[str, str]:
     return {"status": "ok"}
 
 
-def startseite(request: Request, db: Db) -> Response:
-    benutzer = _angemeldeter_benutzer(request, db)
-    if benutzer is None:
-        return RedirectResponse(_pfad(request, "/anmelden"), status_code=303)
-    return HTMLResponse(
-        rendere(
-            "start.html",
-            titel="Übersicht",
-            hinweis="Im Aufbau.",
-            benutzer=benutzer.name,
-            abmelden_url=_pfad(request, "/abmelden"),
-        )
-    )
-
-
 def _anmeldeseite(request: Request, fehler: str = "", status: int = 200) -> HTMLResponse:
     return HTMLResponse(
-        rendere("anmelden.html", titel="Anmelden", fehler=fehler, ziel=_pfad(request, "/anmelden")),
+        rendere(
+            "anmelden.html",
+            titel="Anmelden",
+            fehler=fehler,
+            ziel=_pfad(request, "/anmelden"),
+            basis=_pfad(request, ""),
+        ),
         status_code=status,
     )
 
@@ -139,6 +117,10 @@ async def _sicherheit(request: Request, weiter: Callable[[Request], Awaitable[Re
     return antwort
 
 
+async def _zur_anmeldung(request: Request, _fehler: Exception) -> Response:
+    return RedirectResponse(_pfad(request, "/anmelden"), status_code=303)
+
+
 def _erstelle_innere_app(einstellungen: Einstellungen) -> FastAPI:
     app = FastAPI(
         title="Reisekosten",
@@ -149,7 +131,10 @@ def _erstelle_innere_app(einstellungen: Einstellungen) -> FastAPI:
     )
     app.state.einstellungen = einstellungen
     app.state.uhr = jetzt_utc
-    app.add_api_route("/", startseite, methods=["GET"])
+    app.include_router(routen.router)
+    app.include_router(pwa.router)
+    app.mount("/statisch", StaticFiles(packages=[("reisekosten", "statisch")]), name="statisch")
+    app.add_exception_handler(NichtAngemeldet, _zur_anmeldung)
     app.add_api_route("/anmelden", anmelden_seite, methods=["GET"])
     app.add_api_route("/anmelden", anmelden, methods=["POST"])
     app.add_api_route("/abmelden", abmelden, methods=["POST"])

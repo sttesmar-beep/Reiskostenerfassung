@@ -1,0 +1,34 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Grunddaten</h1>
+<p class="gedaempft">Gelten für alle Wochen. Entfernungen auf ganze Kilometer (kürzeste Straßenverbindung).</p>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+<form method="post" action="{{ basis }}/grunddaten" class="raster">
+  <label>Beginn der doppelten Haushaltsführung
+    <input type="date" name="dhf_beginn" value="{{ werte.dhf_beginn }}">
+    <small>Erster Arbeitstag am Arbeitsort.{% if dhf_ende %} Verpflegung bis {{ dhf_ende }} (3 Monate, DHF-03).{% endif %}</small>
+  </label>
+  <label>Fahrtkosten
+    <select name="fahrtkostenvariante">
+      <option value="pauschalen"{% if werte.fahrtkostenvariante == "pauschalen" %} selected{% endif %}>Pauschalen (0,38 €/km)</option>
+      <option value="bahncard"{% if werte.fahrtkostenvariante == "bahncard" %} selected{% endif %}>BahnCard-Preis, wenn höher ⚠️</option>
+    </select>
+    <small>BahnCard-Variante nur nach Rücksprache mit Steuerberater (BC-01, DHF-05).</small>
+  </label>
+  <label>Wohnort (eigener Hausstand)
+    <input name="wohnort" value="{{ werte.wohnort }}" maxlength="100" autocomplete="off">
+  </label>
+  <label>Arbeitsort (erste Tätigkeitsstätte)
+    <input name="arbeitsort" value="{{ werte.arbeitsort }}" maxlength="100" autocomplete="off">
+  </label>
+  <label>Entfernung Wohnung–Arbeitsort (km)
+    <input name="km_familienheimfahrt" value="{{ werte.km_familienheimfahrt }}" inputmode="numeric">
+    <small>Für Familienheimfahrten (DHF-04).</small>
+  </label>
+  <label>Entfernung Unterkunft–Büro (km)
+    <input name="km_arbeitsweg" value="{{ werte.km_arbeitsweg }}" inputmode="numeric">
+    <small>Üblicher Wert; je Woche änderbar (AW-01).</small>
+  </label>
+  <p class="breit"><button type="submit">Speichern</button></p>
+</form>
+{% endblock %}

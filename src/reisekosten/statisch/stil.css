@@ -1,0 +1,73 @@
+/* Reisekosten – schlicht, mobil zuerst, druckbar. Keine Inline-Stile (CSP). */
+:root {
+  --text: #1d232b;
+  --gedaempft: #5b6573;
+  --linie: #d7dce2;
+  --flaeche: #f4f6f8;
+  --akzent: #0b5cad;
+  --warnung-flaeche: #fff6db;
+  --warnung-linie: #e0b84a;
+  --fehler: #b3261e;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text);
+  line-height: 1.45;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #fff; }
+main { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.5rem; margin: 0.5rem 0 1rem; }
+h2 { font-size: 1.2rem; margin: 1.75rem 0 0.5rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 0.25rem; }
+a { color: var(--akzent); }
+
+nav.haupt { background: var(--akzent); }
+nav.haupt ul { display: flex; flex-wrap: wrap; gap: 0.25rem; list-style: none; margin: 0 auto; padding: 0.5rem 1rem; max-width: 60rem; }
+nav.haupt a { color: #fff; text-decoration: none; padding: 0.4rem 0.6rem; border-radius: 0.3rem; display: inline-block; }
+nav.haupt a[aria-current="page"], nav.haupt a:hover { background: rgba(255, 255, 255, 0.18); }
+
+.gedaempft, small { color: var(--gedaempft); }
+.hinweis { background: var(--warnung-flaeche); border-left: 4px solid var(--warnung-linie); padding: 0.5rem 0.75rem; margin: 0.75rem 0; }
+.hinweis ul { margin: 0.25rem 0; padding-left: 1.2rem; }
+[role="alert"] { color: var(--fehler); font-weight: 600; background: #fdecea; padding: 0.5rem 0.75rem; border-radius: 0.3rem; }
+
+table { border-collapse: collapse; width: 100%; margin: 0.5rem 0 1rem; }
+th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--linie); vertical-align: top; }
+th { background: var(--flaeche); font-weight: 600; }
+td.zahl, th.zahl { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tr.summe td { font-weight: 700; border-top: 2px solid var(--text); }
+.tabelle { overflow-x: auto; }
+
+form.raster { display: grid; grid-template-columns: 1fr; gap: 0.75rem; max-width: 40rem; }
+@media (min-width: 40rem) { form.raster { grid-template-columns: 1fr 1fr; } form.raster .breit { grid-column: 1 / -1; } }
+label { display: block; font-weight: 600; }
+label small { font-weight: 400; display: block; }
+input, select, textarea { font: inherit; width: 100%; padding: 0.5rem; border: 1px solid #aab3bd; border-radius: 0.3rem; margin-top: 0.2rem; background: #fff; }
+input[type="checkbox"] { width: auto; margin-right: 0.4rem; }
+label.haken { font-weight: 400; display: flex; align-items: flex-start; }
+button, .knopf { font: inherit; background: var(--akzent); color: #fff; border: 0; border-radius: 0.3rem; padding: 0.55rem 1rem; cursor: pointer; text-decoration: none; display: inline-block; }
+button.leise { background: #fff; color: var(--akzent); border: 1px solid var(--akzent); padding: 0.3rem 0.6rem; }
+button.gefahr { background: var(--fehler); }
+form.zeile { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+form.zeile label { flex: 1 1 10rem; }
+form.inline { display: inline; }
+.karten { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.75rem; margin: 0.75rem 0; }
+.karte { background: var(--flaeche); border-radius: 0.4rem; padding: 0.75rem; }
+.karte .wert { font-size: 1.35rem; font-weight: 700; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+dl.wiso { display: grid; grid-template-columns: 1fr auto; gap: 0; margin: 0.5rem 0 1rem; }
+dl.wiso dt, dl.wiso dd { margin: 0; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--linie); }
+dl.wiso dd { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+dl.wiso dt small { display: block; }
+.nur-druck { display: none; }
+
+@media print {
+  nav.haupt, .kein-druck, form, button { display: none !important; }
+  .nur-druck { display: block; }
+  main { max-width: none; padding: 0; }
+  body { font-size: 10pt; }
+  a { color: inherit; text-decoration: none; }
+  h2 { break-after: avoid; }
+  tr, .aufenthalt { break-inside: avoid; }
+  .hinweis { border: 1px solid var(--warnung-linie); }
+}

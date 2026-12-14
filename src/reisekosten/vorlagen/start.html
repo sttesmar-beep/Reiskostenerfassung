@@ -1,8 +1,74 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>{{ titel }}</h1>
-<p>{{ hinweis }}</p>
-<form method="post" action="{{ abmelden_url }}">
-  <p>Angemeldet als {{ benutzer }} <button type="submit">Abmelden</button></p>
+<h1>Übersicht</h1>
+{% if grunddaten_fehlen %}
+<p class="hinweis">Bitte zuerst die <a href="{{ basis }}/grunddaten">Grunddaten</a> ausfüllen (Beginn der doppelten Haushaltsführung, Entfernungen).</p>
+{% endif %}
+
+<form method="get" action="{{ basis }}/" class="zeile kein-druck">
+  <label>Steuerjahr
+    <select name="jahr">
+      {%- for j in jahre %}<option value="{{ j }}"{% if j == jahr %} selected{% endif %}>{{ j }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit" class="leise">Anzeigen</button>
+  <a class="knopf" href="{{ basis }}/aufenthalte/neu">+ Neue Woche</a>
+</form>
+
+{% if auswertung is string %}
+<p class="hinweis">{{ auswertung }}</p>
+{% else %}
+{% set j = auswertung %}
+<div class="karten">
+  <div class="karte"><div class="gedaempft">Werbungskosten {{ jahr }}</div><div class="wert">{{ j.gesamt | euro }}</div></div>
+  <div class="karte"><div class="gedaempft">Verpflegung</div><div class="wert">{{ j.verpflegung | euro }}</div></div>
+  <div class="karte"><div class="gedaempft">Unterkunft</div><div class="wert">{{ j.unterkunft | euro }}</div></div>
+  <div class="karte"><div class="gedaempft">Fahrten{% if j.fahrtkosten_angesetzt != j.fahrtkosten_pauschal %} (BahnCard){% endif %}</div><div class="wert">{{ j.fahrtkosten_angesetzt | euro }}</div></div>
+</div>
+<p><a class="knopf" href="{{ basis }}/jahr/{{ jahr }}">WISO-Eingabehilfe und Aufstellung {{ jahr }}</a></p>
+{% if j.hinweise %}<div class="hinweis"><ul>{% for h in j.hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
+{% endif %}
+
+<h2>Wochen in {{ jahr }}</h2>
+{% if not aufenthalte %}
+<p class="gedaempft">Noch keine Aufenthalte erfasst.</p>
+{% else %}
+<div class="tabelle">
+<table>
+  <thead><tr><th>Zeitraum</th><th>Unterkunft</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Belege</th><th>Hinweise</th></tr></thead>
+  <tbody>
+  {%- for a in aufenthalte | reverse %}
+  {%- set z = zeilen[a.id] %}
+    <tr>
+      <td><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a></td>
+      <td>{{ a.unterkunft_name }}</td>
+      <td class="zahl">{{ z.get("verpflegung") | euro }}</td>
+      <td class="zahl">{{ z.get("fahrten") | euro }}</td>
+      <td class="zahl">{{ z.get("unterkunft") | euro }}</td>
+      <td class="zahl">{{ belegzahl.get(a.id, 0) }}</td>
+      <td>{% if hinweise.get(a.id) %}⚠️ {{ hinweise[a.id] | length }}{% endif %}</td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if auswertung is not string and auswertung.monate %}
+<h2>Monate</h2>
+<div class="tabelle">
+<table>
+  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
+  <tbody>
+  {%- for m in auswertung.monate %}
+    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<form method="post" action="{{ basis }}/abmelden" class="kein-druck">
+  <p class="gedaempft">Angemeldet als {{ benutzer }} <button type="submit" class="leise">Abmelden</button></p>
 </form>
 {% endblock %}

@@ -1,0 +1,71 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>BahnCard</h1>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+<p class="gedaempft">Der Kartenpreis zählt im Jahr der Zahlung. Er ersetzt die Pauschalen nur, wenn in den
+  <a href="{{ basis }}/grunddaten">Grunddaten</a> die BahnCard-Variante gewählt ist – nie zusätzlich (BC-02).</p>
+
+<h2>Vergleich je Jahr</h2>
+<div class="tabelle">
+<table>
+  <thead><tr><th>Jahr</th><th class="zahl">Kartenpreis</th><th class="zahl">Pauschalen Fahrten</th><th class="zahl">Angesetzt</th><th class="zahl">Vergleichspreise</th><th>Amortisation (BC-03)</th></tr></thead>
+  <tbody>
+  {%- for v, j in vergleiche %}
+    <tr>
+      <td>{{ v.jahr }}</td>
+      <td class="zahl">{{ v.kartenpreis | euro }}</td>
+      {%- if j is string %}<td colspan="2">{{ j }}</td>{% else %}
+      <td class="zahl">{{ j.fahrtkosten_pauschal | euro }}</td>
+      <td class="zahl">{{ j.fahrtkosten_angesetzt | euro }}</td>{% endif %}
+      <td class="zahl">{{ v.vergleichspreise | euro }}<br><small>{{ v.fahrten_mit_preis }} Wochen mit, {{ v.fahrten_ohne_preis }} ohne Preis</small></td>
+      <td>{% if v.kartenpreis %}{% if v.amortisiert %}✅ erreicht ({{ v.anteil_prozent }} %){% else %}⚠️ {{ v.anteil_prozent }} % – mit Steuerberater klären{% endif %}{% else %}–{% endif %}</td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+<p class="gedaempft">Gewählte Variante: <strong>{{ "BahnCard-Preis, wenn höher" if variante == "bahncard" else "Pauschalen" }}</strong>.
+  Für die vom Arbeitgeber gestellte und voll versteuerte Karte ist die Behandlung als eigener Aufwand noch zu bestätigen (BC-01 ⚠️).</p>
+
+<h2>Karten</h2>
+{% if karten %}
+<div class="tabelle">
+<table>
+  <thead><tr><th>Bezeichnung</th><th>Zahlung</th><th class="zahl">Preis</th><th>Versteuert</th><th>Belege</th><th></th></tr></thead>
+  <tbody>
+  {%- for k in karten %}
+    <tr>
+      <td>{{ k.bezeichnung }}</td>
+      <td>{{ k.zahlungsdatum | datum }}</td>
+      <td class="zahl">{{ k.preis | euro }}</td>
+      <td>{{ "ja" if k.versteuert else "nein" }}</td>
+      <td>
+        {%- for b in belege.get(k.id, []) %}<a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a><br>{% endfor %}
+        <form method="post" action="{{ basis }}/bahncard/{{ k.id }}/belege" enctype="multipart/form-data" class="zeile">
+          <input type="file" name="dateien" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic" multiple required aria-label="Beleg zur Karte">
+          <button type="submit" class="leise">Hochladen</button>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="{{ basis }}/bahncard/{{ k.id }}/loeschen" data-rueckfrage="Karte mit Belegen löschen?">
+          <input type="hidden" name="bestaetigt" value="1"><button type="submit" class="leise">Löschen</button>
+        </form>
+      </td>
+    </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<p class="gedaempft">Noch keine Karte erfasst.</p>{% endif %}
+
+<h2>Karte erfassen</h2>
+<form method="post" action="{{ basis }}/bahncard" class="raster">
+  <label>Bezeichnung<input name="bezeichnung" value="{{ werte.bezeichnung }}" maxlength="100"></label>
+  <label>Zahlungsdatum<input type="date" name="zahlungsdatum" value="{{ werte.zahlungsdatum }}" required>
+    <small>Bei Gestellung: Monat der Versteuerung (Lohnabrechnung).</small></label>
+  <label>Preis (€)<input name="preis" value="{{ werte.preis }}" inputmode="decimal" required placeholder="0,00"></label>
+  <label class="haken"><input type="checkbox" name="versteuert" value="1"{% if werte.versteuert == "1" %} checked{% endif %}>
+    <span>Selbst bezahlt oder als Arbeitslohn versteuert</span></label>
+  <p class="breit"><button type="submit">Speichern</button></p>
+</form>
+{% endblock %}
