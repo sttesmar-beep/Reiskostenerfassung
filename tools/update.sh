@@ -14,8 +14,10 @@ source "$REISEKOSTEN_UPDATE_KOPIE/gemeinsam.sh"
 
 exec 9>"${REISEKOSTEN_SPERRE:-/run/reisekosten-update.lock}"
 flock -n 9 || { echo "Ein Update läuft bereits." >&2; exit 1; }
-# tee ignoriert Strg+C, damit der Rücksprung noch protokolliert werden kann.
-exec > >(trap '' INT TERM; exec tee -a "$PROTOKOLLE/update.log") 2>&1
+# tee ignoriert Strg+C, damit der Rücksprung noch protokolliert werden kann. Sollte die Ausgabe trotzdem
+# wegbrechen, darf das den Rücksprung nicht abbrechen (SIGPIPE ignorieren, Meldungen fehlertolerant).
+exec > >(trap '' INT TERM; exec tee -i -a "$PROTOKOLLE/update.log") 2>&1
+trap '' PIPE
 https_versuche="${REISEKOSTEN_HTTPS_VERSUCHE:-15}"
 
 erzwingen="${1:-}"

@@ -15,7 +15,7 @@ COMPOSE=(docker compose -f "$PROGRAMM/deploy/docker-compose.yml")
 
 mkdir -p "$PROTOKOLLE"
 
-meldung() { echo "$(date '+%F %T') $*"; }
+meldung() { echo "$(date '+%F %T') $*" 2>/dev/null || true; }
 
 # Benachrichtigung bei Fehlern. Kanal (E-Mail o. ä.) folgt; bis dahin Systemprotokoll + optionales Hook-Skript.
 benachrichtige() {

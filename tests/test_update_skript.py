@@ -151,7 +151,33 @@ def test_strg_c_beim_umschalten_springt_zurueck(umgebung: dict[str, str], tmp_pa
         time.sleep(0.1)
     os.killpg(prozess.pid, signal.SIGINT)  # wie Strg+C im Terminal: ganze Prozessgruppe
     ausgabe, _ = prozess.communicate(timeout=30)
-    assert prozess.returncode == 1
-    assert "abgebrochen (Strg+C oder Signal)" in protokoll.read_text(), ausgabe
+    log = protokoll.read_text()
+    assert prozess.returncode == 1, f"Rückgabe {prozess.returncode}\nAusgabe:\n{ausgabe}\nProtokoll:\n{log}"
+    assert "abgebrochen (Strg+C oder Signal)" in log, ausgabe
     assert "Rücksprung abgeschlossen" in protokoll.read_text()
     assert (tmp_path / "laufend").read_text() == umgebung["ALT"]
+
+
+def test_ruecksprung_auch_wenn_protokoll_wegbricht(umgebung: dict[str, str], tmp_path: Path) -> None:
+    """Stirbt die Protokoll-Ausgabe (tee), muss der Rücksprung trotzdem vollständig laufen (kein SIGPIPE)."""
+    env = umgebung | {"STUB_CURL_EXIT": "22", "REISEKOSTEN_HTTPS_VERSUCHE": "30"}
+    prozess = subprocess.Popen(  # noqa: S603
+        ["bash", str(WURZEL / "tools" / "update.sh")],  # noqa: S607
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    protokoll = tmp_path / "log" / "update.log"
+    for _ in range(100):
+        if protokoll.exists() and "warte auf Erreichbarkeit" in protokoll.read_text():
+            break
+        time.sleep(0.1)
+    subprocess.run(["pkill", "-KILL", "-g", str(prozess.pid), "-x", "tee"], check=True)  # noqa: S603, S607
+    time.sleep(0.2)
+    os.killpg(prozess.pid, signal.SIGINT)
+    prozess.communicate(timeout=30)
+    assert prozess.returncode == 1
+    assert (tmp_path / "laufend").read_text() == umgebung["ALT"]
+    assert _git("rev-parse", "HEAD", cwd=Path(umgebung["REISEKOSTEN_PROGRAMM"])) == umgebung["ALT"]
