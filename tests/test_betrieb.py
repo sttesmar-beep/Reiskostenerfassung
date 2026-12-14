@@ -1,5 +1,6 @@
 """Betriebsdateien: Syntax der Skripte und Grundregeln für Container und Traefik."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -39,5 +40,6 @@ def test_traefik_regel_passt_zum_praefix() -> None:
 
 
 def test_app_laeuft_nicht_als_root() -> None:
-    zeilen = DOCKERFILE.read_text("utf-8").split("FROM ${PYTHON_IMAGE} AS app", 1)[1].splitlines()
-    assert "USER 10001" in zeilen
+    teile = re.split(r"^FROM \S+ AS app$", DOCKERFILE.read_text("utf-8"), maxsplit=1, flags=re.M)
+    assert len(teile) == 2, "Ziel „app“ fehlt im Dockerfile"
+    assert "USER 10001" in teile[1].splitlines()

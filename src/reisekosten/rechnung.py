@@ -1,7 +1,8 @@
 """Hotelrechnung auslesen: Text aus dem PDF holen und daraus einen Vorschlag machen.
 
 Der Vorschlag wird nie ungefragt gespeichert – der Nutzer prüft und bestätigt (Steuerbeträge).
-Das Auslesen arbeitet auf reinem Text; eine spätere Texterkennung für Fotos kann denselben Leser nutzen.
+Das Auslesen arbeitet auf reinem Text: aus dem PDF (pypdf) oder, bei Fotos und Scans, aus der
+Texterkennung (texterkennung.py).
 Einordnung der Positionen nach docs/steuerregeln.md: Frühstück nicht absetzbar (UK-01),
 „inkl. Frühstück“ (UK-02), City Tax zur Unterkunft (UK-03), mehrere Personen (UK-04).
 """
@@ -20,22 +21,42 @@ from reisekosten.berechnung import Positionsart
 log = logging.getLogger(__name__)
 
 MAX_SEITEN = 10
+MIN_ZEICHEN = 20  # weniger Text im PDF: wahrscheinlich ein Scan → Texterkennung
 MAX_ZEILEN_VORAUS = 3  # Bei manchen Hotels steht der Betrag einige Zeilen unter der Beschreibung
+MAX_ZWISCHENZEILEN = 10  # davon unabhängig: Zwischenzeilen nur mit Preis pro Nacht
 
-_BETRAG = re.compile(r"(?<![\d,.])(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})(?![\d])")
+_BETRAG_MUSTER = r"(?<![\d,.])(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})(?![\d])"
+_BETRAG = re.compile(_BETRAG_MUSTER)
 _DATUM = r"(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?"
 _DATUM_VOLL = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)")
 _ZEITRAUM = re.compile(rf"(?<!\d){_DATUM}\s*(?:-|–|bis)\s*{_DATUM}")
+# Zwei volle Daten nur durch Leerzeichen oder ein Pfeilsymbol getrennt (Spalten „von“ und „bis“);
+# Symbolschriften legen Pfeile oft in den Unicode-Privatbereich (U+E000–U+F8FF)
+_ZEITRAUM_LEER = re.compile(
+    r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})[ \t\u2192\u25b6\u25ba\ue000-\uf8ff]+"
+    r"(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)"
+)
 _NACH_STICHWORT = r"\b\D{0,20}?(\d{1,2}\.\d{1,2}\.\d{2,4})"
 _ANREISE = re.compile(r"\b(?:anreise|ankunft|arrival|check-?in)" + _NACH_STICHWORT, re.I)
 _ABREISE = re.compile(r"\b(?:abreise|abfahrt|departure|check-?out)" + _NACH_STICHWORT, re.I)
 _PERSONEN = re.compile(r"\b(?:personen|pers\.|erwachsene|adults|anzahl gäste)\s*:?\s*(\d{1,2})\b", re.I)
-_GESAMT = re.compile(r"^\s*(?:gesamt|gesamtbetrag|rechnungsbetrag|total|summe gesamt|endbetrag)\b", re.I)
+_GESAMT = re.compile(
+    r"^\s*(?:gesamt|total)\b|\b(?:gesamtbetrag|gesamtsumme|rechnungsbetrag|summe gesamt|endbetrag|"
+    r"saldo leistungen)\b",
+    re.I,
+)
 _PRO_NACHT = re.compile(r"/\s*nacht|pro nacht|per night|/\s*night", re.I)
+# „à 60,75 € pro Nacht“: nur dieser Teil zählt nicht, ein Gesamtpreis daneben schon
+_PRO_NACHT_BETRAG = re.compile(
+    rf"(?:\b(?:à|a|zu)\s*|@\s*)?€?\s*{_BETRAG_MUSTER}\s*(?:€|eur)?\s*"
+    r"(?:/\s*nacht|pro nacht|per night|/\s*night)",
+    re.I,
+)
+_SUMME_UEBERNACHTUNG = re.compile(r"\bsumme\s*(?:der\s*)?(?:übernachtung|arrangement|logis)", re.I)
 
 # Summen, Steueraufstellung und Zahlungen: nie eine Kostenposition
 _IGNORIEREN = re.compile(
-    r"^\s*(?:zwischen)?summe|^\s*gesamt|^\s*total\b|^\s*balance|^\s*saldo|netto|brutto|"
+    r"\b(?:zwischen|gesamt)?summe|^\s*gesamt|\bgesamtbetrag|^\s*total\b|^\s*balance|^\s*saldo|netto|brutto|"
     r"^\s*mwst\s*%|^\s*vat\s*\d|vat breakdown|bezahlt|zahlung|payment|anzahlung|"
     r"kreditkarte|mastercard|visa|girocard|ec-karte",
     re.I,
@@ -44,23 +65,29 @@ _IGNORIEREN = re.compile(
 _ARTEN: tuple[tuple[re.Pattern[str], Positionsart], ...] = (
     (
         re.compile(
-            r"city\s*-?tax|citytax|beherbergungs|übernachtungssteuer|kulturförder|tourismusabgabe|"
-            r"kurtaxe|bettensteuer",
+            r"city\s*-?tax|citytax|beherbergungs|übernachtungssteuer|kulturförder|tourismus(?:abgabe|beitrag)|tourism\s*fee|"
+            r"kurtaxe|bettensteuer|übernachtungsgebühr|übernachtungsabgabe",
             re.I,
         ),
         Positionsart.CITY_TAX,
     ),
     (
+        re.compile(r"(?:ohne|without|exkl\.?|excl\.?)\s*(?:frühstück|breakfast)", re.I),
+        Positionsart.UEBERNACHTUNG,
+    ),
+    (
         re.compile(
-            r"(?:übernachtung|zimmer|logis|room|nächte|nacht).*(?:inkl\.?|incl\.?|inklusive|mit)\s*"
-            r"(?:frühstück|breakfast)",
+            r"(?:inkl\.?|incl\.?|inklusive|including|mit|with)\s*(?:frühstück|breakfast)",
             re.I,
         ),
         Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK,
     ),
     (re.compile(r"frühstück|breakfast", re.I), Positionsart.FRUEHSTUECK),
     (
-        re.compile(r"übernachtung|logis|zimmer|\broom\b|accommodation|\bnächte\b|\bnights?\b", re.I),
+        re.compile(
+            r"übernachtung|logis|zimmer|\broom\b|accommodation|\bnächte\b|\bnights?\b|arrangement|\bstay\b",
+            re.I,
+        ),
         Positionsart.UEBERNACHTUNG,
     ),
     (re.compile(r"parken|parkplatz|parkhaus|garage|parking", re.I), Positionsart.SONSTIGES),
@@ -73,7 +100,11 @@ _HOTEL = re.compile(
     r"maritim|radisson|best western|achat|h\+|prizeotel|super 8)",
     re.I,
 )
-_HOTEL_NICHT = re.compile(r"thank|danke|choosing|willkommen|welcome|www\.|@|str\.|straße|strasse|iban", re.I)
+_HOTEL_NICHT = re.compile(
+    r"thank|danke|choosing|willkommen|welcome|www\.|@|str\.|str,?\s+\d|straße|strasse|iban", re.I
+)
+# „Im Paketpreis enthaltene Logis …“: Aufschlüsselung eines Betrags, keine eigene Position
+_ENTHALTEN = re.compile(r"\benthalten", re.I)
 
 
 @dataclass(frozen=True)
@@ -124,6 +155,33 @@ def text_aus_pdf(inhalt: bytes) -> str:
         return ""
 
 
+def lies_datei(inhalt: bytes, mime: str) -> Vorschlag:
+    """Vorschlag aus einer hochgeladenen Rechnung: PDF-Text, sonst Texterkennung (Foto, Scan)."""
+    from reisekosten import texterkennung
+
+    if mime == "application/pdf":
+        text = text_aus_pdf(inhalt)
+        if len("".join(text.split())) >= MIN_ZEICHEN:
+            return lies_rechnung(text)
+    elif mime not in texterkennung.BILDENDUNGEN:
+        v = Vorschlag()
+        v.hinweise.append(
+            "Dieses Dateiformat (z. B. HEIC) kann nicht ausgelesen werden – bitte als JPEG "
+            "fotografieren oder die Werte von Hand eintragen."
+        )
+        return v
+    if not texterkennung.verfuegbar():
+        v = Vorschlag()
+        v.hinweise.append(
+            "Kein lesbarer Text und keine Texterkennung auf diesem Server – bitte von Hand ausfüllen."
+        )
+        return v
+    v = lies_rechnung(texterkennung.text_erkennen(inhalt, mime))
+    if not v.leer:
+        v.hinweise.insert(0, "Per Texterkennung gelesen – Beträge und Daten besonders sorgfältig prüfen.")
+    return v
+
+
 def _betrag(text: str) -> Decimal | None:
     """Letzter Betrag einer Zeile im deutschen Format (1.234,56); Datumsangaben zählen nicht."""
     ohne_datum = _ZEITRAUM.sub(" ", _DATUM_VOLL.sub(" ", text))
@@ -148,6 +206,18 @@ def _datum_text(text: str) -> date | None:
     return _datum(t.group(1), t.group(2), t.group(3), None) if t else None
 
 
+def _zeilenbetrag(zeile: str) -> Decimal | None:
+    """Betrag einer Positionszeile ohne Preise pro Nacht; None, wenn unklar ist, welcher gemeint ist."""
+    rest = _PRO_NACHT_BETRAG.sub(" ", zeile)
+    if _PRO_NACHT.search(rest):  # „Preis pro Nacht: 45,06 €“ – Betrag nicht eindeutig
+        return None
+    return _betrag(rest)
+
+
+def _nur_preis_pro_nacht(zeile: str) -> bool:
+    return bool(_PRO_NACHT.search(zeile)) and _zeilenbetrag(zeile) is None
+
+
 def _art(zeile: str) -> Positionsart | None:
     for muster, art in _ARTEN:
         if muster.search(zeile):
@@ -159,8 +229,11 @@ def _hat_stichwort(zeile: str) -> bool:
     return bool(_IGNORIEREN.search(zeile)) or _art(zeile) is not None
 
 
-def _zeitraum(text: str) -> tuple[date, date] | None:
-    for t in _ZEITRAUM.finditer(text):
+def _zeitraeume(text: str) -> list[tuple[date, date]]:
+    """Alle plausiblen Zeiträume (höchstens 60 Tage) in der Reihenfolge des Textes."""
+    treffer = sorted([*_ZEITRAUM.finditer(text), *_ZEITRAUM_LEER.finditer(text)], key=lambda t: t.start())
+    ergebnis = []
+    for t in treffer:
         bis = _datum(t.group(4), t.group(5), t.group(6), None)
         if bis is None:
             continue
@@ -168,8 +241,23 @@ def _zeitraum(text: str) -> tuple[date, date] | None:
         if von is not None and von > bis and not t.group(3):
             von = _datum(t.group(1), t.group(2), None, bis.year - 1)  # 28.12. - 02.01.2027
         if von is not None and von < bis and (bis - von).days <= 60:
-            return von, bis
-    return None
+            ergebnis.append((von, bis))
+    return ergebnis
+
+
+def _zeitraum(text: str) -> tuple[date, date] | None:
+    """Erster Zeitraum, verlängert um anschließende Teilzeiträume (Tarif je Abschnitt)."""
+    alle = _zeitraeume(text)
+    if not alle:
+        return None
+    von, bis = alle[0]
+    geaendert = True
+    while geaendert:
+        geaendert = False
+        for a, b in alle:
+            if a <= bis and b >= von and (a < von or b > bis):
+                von, bis, geaendert = min(von, a), max(bis, b), True
+    return von, bis
 
 
 def lies_rechnung(text: str) -> Vorschlag:
@@ -186,7 +274,11 @@ def lies_rechnung(text: str) -> Vorschlag:
         if zeitraum := _zeitraum(text):
             v.anreise, v.abreise = zeitraum
 
-    hotelzeilen = (z for z in zeilen if _HOTEL.search(z) and not _HOTEL_NICHT.search(z) and len(z) <= 80)
+    hotelzeilen = (
+        z
+        for z in zeilen
+        if _HOTEL.search(z) and not _HOTEL.fullmatch(z) and not _HOTEL_NICHT.search(z) and len(z) <= 80
+    )
     v.hotel = next(hotelzeilen, "")
     if p := _PERSONEN.search(text):
         v.personen = int(p.group(1))
@@ -196,23 +288,34 @@ def lies_rechnung(text: str) -> Vorschlag:
             break
 
     privat: list[str] = []
+    paket: list[str] = []
     for i, zeile in enumerate(zeilen):
-        if _IGNORIEREN.search(zeile):
+        if _ENTHALTEN.search(zeile) and _betrag(zeile) is not None:  # nicht „… sind enthalten:“
+            for z in zeilen[i : i + 1 + MAX_ZEILEN_VORAUS]:
+                if (z is zeile or not _hat_stichwort(z)) and _betrag(z) is not None and z not in paket:
+                    paket.append(z)
+            continue
+        if _IGNORIEREN.search(zeile) or zeile in paket:
             continue
         art = _art(zeile)
         if art is None:
             if _PRIVAT.search(zeile) and _betrag(zeile):
                 privat.append(zeile[:60])
             continue
-        betrag = None if _PRO_NACHT.search(zeile) else _betrag(zeile)
+        betrag = _zeilenbetrag(zeile)
         quelle = zeile
         # Betrag steht manchmal in den folgenden Zeilen (ohne eigenes Stichwort)
-        for folge in zeilen[i + 1 : i + 1 + MAX_ZEILEN_VORAUS]:
-            if betrag is not None or _hat_stichwort(folge):
+        gezaehlt = 0
+        for folge in zeilen[i + 1 : i + 1 + MAX_ZWISCHENZEILEN]:
+            if betrag is not None or gezaehlt >= MAX_ZEILEN_VORAUS:
                 break
-            if not _PRO_NACHT.search(folge):
-                betrag = _betrag(folge)
-                quelle = f"{zeile} … {folge}"
+            if _nur_preis_pro_nacht(folge):
+                continue
+            if _hat_stichwort(folge):
+                break
+            gezaehlt += 1
+            betrag = _zeilenbetrag(folge)
+            quelle = f"{zeile} … {folge}"
         if betrag is None or betrag == 0:
             continue
         naechte = 0
@@ -221,6 +324,7 @@ def lies_rechnung(text: str) -> Vorschlag:
         v.positionen.append(Position(art, betrag, naechte, quelle[:120]))
 
     v.positionen = _zusammenfassen(v.positionen)
+    _ersatz_uebernachtung(v, zeilen)
     if not v.positionen:
         v.hinweise.append("Keine Kostenpositionen erkannt – bitte von Hand erfassen.")
     if v.gesamt is not None and v.positionen and v.summe != v.gesamt:
@@ -231,11 +335,35 @@ def lies_rechnung(text: str) -> Vorschlag:
         )
     if v.personen and v.personen > 1:
         v.hinweise.append(f"Rechnung für {v.personen} Personen – nur Einzelzimmerkosten ansetzen (UK-04).")
+    if paket:
+        v.hinweise.append(
+            "Paketpreis aufgeschlüsselt: "
+            + "; ".join(z[:60] for z in paket[:4])
+            + " – nur die Übernachtung zählt "
+            "zur Unterkunft, Frühstück und Sonstiges ggf. herausrechnen (UK-02)."
+        )
     if privat:
         v.hinweise.append("Nicht übernommen (privat): " + "; ".join(privat[:5]))
     if not (v.anreise and v.abreise):
         v.hinweise.append("An- und Abreisedatum nicht erkannt.")
     return v
+
+
+def _ersatz_uebernachtung(v: Vorschlag, zeilen: list[str]) -> None:
+    """Keine Übernachtung erkannt: Zwischensumme der Übernachtungen, sonst der Gesamtbetrag (mit Hinweis)."""
+    zimmer = {Positionsart.UEBERNACHTUNG, Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK}
+    if any(p.art in zimmer for p in v.positionen):
+        return
+    for z in zeilen:
+        if _SUMME_UEBERNACHTUNG.search(z) and (b := _zeilenbetrag(z)) and b > 0:
+            v.positionen.insert(0, Position(Positionsart.UEBERNACHTUNG, b, 0, z[:120]))
+            return
+    if not v.positionen and v.gesamt is not None and v.gesamt > 0:
+        v.positionen.append(Position(Positionsart.UEBERNACHTUNG, v.gesamt, 0, "Gesamtbetrag der Rechnung"))
+        v.hinweise.append(
+            "Nur der Gesamtbetrag wurde erkannt und als Übernachtung vorgeschlagen – "
+            "bitte aufteilen (Frühstück, City Tax)."
+        )
 
 
 def _zusammenfassen(positionen: list[Position]) -> list[Position]:

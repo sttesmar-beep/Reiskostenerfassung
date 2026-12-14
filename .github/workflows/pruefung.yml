@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Texterkennung (wie im Container)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu poppler-utils
       - name: uv installieren (feste Version)
         run: python -m pip install "uv==0.11.32"
       - name: Pakete aus der Lock-Datei

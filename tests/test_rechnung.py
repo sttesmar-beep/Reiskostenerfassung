@@ -153,13 +153,13 @@ def test_rechnung_verwerfen(c: TestClient, tmp_path: Path) -> None:
     assert not [p for p in (tmp_path / "belege").rglob("*.pdf")]
 
 
-def test_foto_wird_gespeichert_aber_nicht_gelesen(c: TestClient) -> None:
+def test_foto_ohne_text_wird_gespeichert_mit_hinweis(c: TestClient) -> None:
     from reisekosten.pwa import icon_png
 
     antwort = c.post("/rechnungen", files={"datei": ("foto.png", icon_png(16), "image/png")})
     assert antwort.status_code == 303
     assert (
-        "Fotos werden noch nicht ausgelesen"
+        "Kein Text in der Rechnung gefunden"
         in c.get(antwort.headers["location"].removeprefix("/reisekosten")).text
     )
 
@@ -191,3 +191,71 @@ def test_zusammengezaehlte_zeilen_benannt() -> None:
     texte = {p.art: p.text for p in lies_rechnung(rechnungen.KETTE).positionen}
     assert texte[P.UEBERNACHTUNG].startswith("3 Zeilen zusammengezählt")
     assert texte[P.FRUEHSTUECK].startswith("6 Zeilen zusammengezählt")
+
+
+def test_arrangement_mit_teilzeitraeumen() -> None:
+    v = lies_rechnung(rechnungen.ARRANGEMENT)
+    assert (v.anreise, v.abreise) == (date(2026, 9, 14), date(2026, 9, 17))  # Zeiträume verkettet
+    assert _arten(rechnungen.ARRANGEMENT) == {P.UEBERNACHTUNG: D("195.75")}  # Summe nicht doppelt
+    assert v.gesamt == D("195.75")
+    assert v.hotel == "Musterhof Hotel"
+
+
+def test_apartment_euro_vorne_und_zeitraum_mit_leerzeichen() -> None:
+    v = lies_rechnung(rechnungen.APARTMENT)
+    assert (v.anreise, v.abreise) == (date(2026, 11, 10), date(2026, 11, 12))
+    assert _arten(rechnungen.APARTMENT) == {P.UEBERNACHTUNG: D("142.56")}
+    assert v.gesamt == D("142.56")
+
+
+def test_hostel_mit_fruehstueck_und_saldo_leistungen() -> None:  # UK-02
+    v = lies_rechnung(rechnungen.HOSTEL)
+    assert (v.anreise, v.abreise) == (date(2026, 11, 17), date(2026, 11, 19))
+    assert [(p.art, p.betrag, p.naechte) for p in v.positionen] == [
+        (P.UEBERNACHTUNG_INKL_FRUEHSTUECK, D("232.20"), 2)
+    ]
+    assert v.gesamt == D("232.20")
+    assert v.hinweise == []
+
+
+def test_mehrere_preise_pro_nacht_als_zwischenzeilen() -> None:
+    v = lies_rechnung(rechnungen.DESIGN_ZWEI_PREISE)
+    assert _arten(rechnungen.DESIGN_ZWEI_PREISE) == {P.UEBERNACHTUNG: D("83.62")}
+    assert (v.anreise, v.abreise) == (date(2026, 12, 1), date(2026, 12, 3))
+
+
+def test_ohne_fruehstueck_und_uebernachtungsgebuehr() -> None:  # UK-01, UK-03
+    v = lies_rechnung(rechnungen.OHNE_FRUEHSTUECK)
+    assert _arten(rechnungen.OHNE_FRUEHSTUECK) == {P.UEBERNACHTUNG: D("89.00"), P.CITY_TAX: D("2.00")}
+    assert v.gesamt == D("91.00")
+    assert v.hotel == "The Muster Hotel Frankfurt"  # nicht die Zeile nur mit „Hotel“
+    assert (v.anreise, v.abreise) == (date(2026, 10, 27), date(2026, 10, 28))
+
+
+def test_preis_pro_nacht_neben_gesamtpreis() -> None:
+    v = lies_rechnung("Übernachtung 3 Nächte à 60,00 € pro Nacht 180,00 €\n")
+    assert _arten("Übernachtung 3 Nächte à 60,00 € pro Nacht 180,00 €\n") == {P.UEBERNACHTUNG: D("180.00")}
+    assert v.summe == D("180.00")
+
+
+def test_nur_gesamtbetrag_wird_als_uebernachtung_vorgeschlagen() -> None:
+    v = lies_rechnung(rechnungen.NUR_GESAMT)
+    assert _arten(rechnungen.NUR_GESAMT) == {P.UEBERNACHTUNG: D("150.00")}
+    assert any("aufteilen" in h for h in v.hinweise)
+    assert lies_rechnung("Muster Hotel\nGesamtbetrag 0,00 €\n").positionen == []
+
+
+def test_zwischensumme_der_uebernachtungen_als_ersatz() -> None:
+    text = "Muster Hotel\nLeistungen\nSumme Übernachtungen: 120,00 €\nCity Tax 3,00 €\nGesamt: 123,00 €\n"
+    v = lies_rechnung(text)
+    assert _arten(text) == {P.UEBERNACHTUNG: D("120.00"), P.CITY_TAX: D("3.00")}
+    assert v.summe == v.gesamt == D("123.00")
+
+
+def test_paketpreis_aufschluesselung_und_tourismusbeitrag() -> None:  # UK-02, UK-03
+    v = lies_rechnung(rechnungen.PAKET)
+    assert _arten(rechnungen.PAKET) == {P.UEBERNACHTUNG: D("110.70"), P.CITY_TAX: D("6.00")}
+    assert v.gesamt == v.summe == D("116.70")
+    assert any("Paketpreis" in h and "85,70" in h for h in v.hinweise)
+    assert v.hotel == ""  # Zeile mit Straße ist keine Hotelangabe
+    assert (v.anreise, v.abreise) == (date(2026, 10, 13), date(2026, 10, 15))

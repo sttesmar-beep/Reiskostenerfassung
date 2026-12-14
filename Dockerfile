@@ -2,7 +2,13 @@
 # Ziele: "pruefung" (mit Tests, für den Update-Lauf) und "app" (Betrieb, ohne Entwicklungswerkzeuge).
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 
-FROM ${PYTHON_IMAGE} AS basis
+# Texterkennung für Fotos und gescannte Rechnungen (Systemprogramme, kein Python-Paket)
+FROM ${PYTHON_IMAGE} AS ocr
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM ocr AS basis
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 RUN pip install --no-cache-dir "uv==0.11.32"
 WORKDIR /app
@@ -21,7 +27,7 @@ USER 10001
 ENV PATH=/app/.venv/bin:$PATH
 CMD ["pytest", "-q", "-p", "no:cacheprovider", "-m", "not repository"]
 
-FROM ${PYTHON_IMAGE} AS app
+FROM ocr AS app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/app/.venv/bin:$PATH \
     REISEKOSTEN_DATENVERZEICHNIS=/daten REISEKOSTEN_HOST=0.0.0.0 REISEKOSTEN_PORT=8000
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin reisekosten

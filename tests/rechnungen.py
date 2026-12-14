@@ -63,6 +63,100 @@ Minibar 12,50 €
 Gesamtbetrag 1.112,50 €
 """
 
+# Arrangement: Tarif je Abschnitt als Zeitraum mit Preis pro Nacht, Summe vor dem Wort „Summe“
+ARRANGEMENT = """Musterhof Hotel
+Datum 15.09.2026Rechnung
+Übernachtungen
+BeschreibungAnzahl Einzelpreis GesamtpreisMwSt. (%)
+1 195,75 € 195,75 €7
+195,75 €Summe Übernachtungen
+Gesamtsumme 195,75 €
+7,00 % 182,94 € 12,81 € 195,75 €
+Total 182,94 € 12,81 € 195,75 €
+Arrangement
+14.09.2026 - 15.09.2026 à 60,75 € pro Nacht
+15.09.2026 - 17.09.2026 à 67,50 € pro Nacht
+Zeitstempel des Belegs 15.09.2026 02:31:12
+"""
+
+# Apartmenthotel: Euro-Zeichen vor dem Betrag, Zeitraum nur durch Leerzeichen und ein Pfeilsymbol der
+# Schrift (Unicode-Privatbereich) getrennt, „Stay“
+APARTMENT = """Besteuerungsdatum 12.11.2026
+GESAMTBETRAG €142,56
+SALDO €0,00
+RECHNUNGSPOSTEN KONSUMIERT MWST BRUTTOANZAHL GESAMTBETRAG
+Stay AB123 \ue0814711, Max Muster, 10.11.2026 \ue088 12.11.2026, Smart, 310
+Stay Paket 10.11.2026 \ue088 11.11.2026 10.11.2026
+11.11.2026
+€142,56 1 €142,56
+0 % €4,00 €0,00 €4,00
+7 % €129,50 €9,06 €138,56
+Gesamtbetrag €133,50 €9,06 €142,56
+Externe Zahlungen Vertriebspartner 4711 15.10.2026 €142,56
+"""
+
+# Hostel: „mit Frühstück“ ohne Wort für Zimmer, Summe als „Saldo Leistungen“
+HOSTEL = """Muster Hostel
+Datum: 19.11.2026 Zimmer: 406
+Rechnungsnummer: 7904 Anreise: 17.11.2026
+Reservierungnummer: 5063/1 Abreise: 19.11.2026
+Gast: Muster, Max , Zimmer: 406 , vom 17.11.2026 bis 19.11.2026
+Bezeichnung Menge Einzelpreis EUR Gesamtpreis EUR
+Buchung OTA mit Frühstück 2 116,10 232,20
+Saldo Leistungen 232,20
+19.11.2026 Booking.com -232,20
+Saldo Zahlungen -232,20
+In dieser Rechnung sind folgende Mehrwertsteuerbeträge enthalten:
+MwSt 7% 213,27 14,93 228,20
+Ohne Steuer 4,00 0,00 4,00
+"""
+
+# Designhotel mit Preis je Nacht in mehreren Zwischenzeilen
+DESIGN_ZWEI_PREISE = """Bliss Design Hotel
+Übernachtungen
+Anzahl Beschreibung MwSt % Total
+2 Nächte Einzelzimmer 01.12. - 03.12.2026
+Personen: 1 - Gäste: Max Muster
+01.12. - 02.12.2026 41,00 € / Nacht
+02.12. - 03.12.2026 42,62 € / Nacht
+7 83,62 €
+Summe Übernachtungen: 83,62 €
+Gesamt: 83,62 €
+"""
+
+# Stadthotel: „ohne Frühstück“, Übernachtungsgebühr der Stadt, Hotel als einzelnes Wort
+OHNE_FRUEHSTUECK = """Hotel
+The Muster Hotel Frankfurt
+Buchungszeitraum: 27.10.2026 - 28.10.2026
+Übernachtung ohne Frühstück 89,00 €
+Übernachtungsgebühr 2,00 €
+Gesamtsumme 91,00 €
+"""
+
+# Nur ein Gesamtbetrag, keine erkennbare Position
+NUR_GESAMT = """Muster Hotel
+Leistungszeitraum 05.10.2026 - 07.10.2026
+Gesamtbetrag 150,00 €
+"""
+
+# Paketpreis mit Aufschlüsselung (zählt nicht doppelt), Tourismusbeitrag, Texterkennungs-Rauschen
+PAKET = """Grand Hotel Muster + Musterstr, 48-50
+Rechnung Datum 13.10.2026
+Übernachtungen
+Anzahl Beschreibung Einzelpreis MwSt. (%) Gesamtpreis
+1 Einzelzimmer 110,70€ 7/19 110,70 €
+Zimmernummer: 114
+Datum: 13.10.2026 - 15.10.2026
+Personenanzahl: 1
+Im Paketpreis enthaltene Logis (7,0%) : 85,70 €
+Sonstige Leistungen (19,0%) : 25,00€
+Summe Übernachtungen 110,70 €
+nn ne nn en
+1 Tourismusbeitrag 4,00 € 0 4,00 €
+1 Tourismusabgabe / Tourism Fee — | 2,00€ 2 7 we oe
+nenne men Bene Gesamtsumme 116,70 €
+"""
+
 
 def pdf_mit_text(zeilen: list[str]) -> bytes:
     """Minimales, gültiges PDF mit Textzeilen (Helvetica, WinAnsi) – ohne zusätzliche Pakete."""
@@ -85,6 +179,61 @@ def pdf_mit_text(zeilen: list[str]) -> bytes:
     for nr, obj in enumerate(objekte, start=1):
         positionen.append(len(ausgabe))
         ausgabe += f"{nr} 0 obj\n{obj}\nendobj\n".encode("latin-1")
+    xref = len(ausgabe)
+    ausgabe += f"xref\n0 {len(objekte) + 1}\n0000000000 65535 f \n".encode()
+    ausgabe += "".join(f"{p:010d} 00000 n \n" for p in positionen).encode()
+    ausgabe += f"trailer\n<< /Size {len(objekte) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return ausgabe
+
+
+def _seitenbild(zeilen: list[str], format_: str, dpi: int) -> bytes:
+    """Rendert das Text-PDF mit pdftoppm zu einem Bild – Testvorlage für Fotos und Scans."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ordner = Path(tmp)
+        (ordner / "r.pdf").write_bytes(pdf_mit_text(zeilen))
+        schalter = ["-png"] if format_ == "png" else []
+        subprocess.run(  # noqa: S603
+            ["pdftoppm", "-r", str(dpi), "-gray", *schalter, "-singlefile", "r.pdf", "bild"],  # noqa: S607
+            cwd=ordner,
+            check=True,
+            capture_output=True,
+        )
+        return next(ordner.glob("bild.*")).read_bytes()
+
+
+def foto_png(zeilen: list[str]) -> bytes:
+    return _seitenbild(zeilen, "png", 300)
+
+
+def scan_pdf(zeilen: list[str]) -> bytes:
+    """PDF, das nur ein Bild der Seite enthält (wie ein Scanner) – kein Text für pypdf."""
+    import zlib
+
+    pgm = _seitenbild(zeilen, "pgm", 200)
+    teile = pgm.split(b"\n", 3)  # P5, Breite Höhe, 255, Pixel
+    breite, hoehe = (int(x) for x in teile[1].split())
+    pixel = zlib.compress(teile[3])
+    inhalt = "q 595 0 0 842 0 0 cm /Im1 Do Q"
+    objekte: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        b"/Resources << /XObject << /Im1 5 0 R >> >> >>",
+        f"<< /Length {len(inhalt)} >>\nstream\n{inhalt}\nendstream".encode(),
+        f"<< /Type /XObject /Subtype /Image /Width {breite} /Height {hoehe} /ColorSpace /DeviceGray "
+        f"/BitsPerComponent 8 /Filter /FlateDecode /Length {len(pixel)} >>\nstream\n".encode()
+        + pixel
+        + b"\nendstream",
+    ]
+    ausgabe = b"%PDF-1.4\n"
+    positionen = []
+    for nr, obj in enumerate(objekte, start=1):
+        positionen.append(len(ausgabe))
+        ausgabe += f"{nr} 0 obj\n".encode() + obj + b"\nendobj\n"
     xref = len(ausgabe)
     ausgabe += f"xref\n0 {len(objekte) + 1}\n0000000000 65535 f \n".encode()
     ausgabe += "".join(f"{p:010d} 00000 n \n" for p in positionen).encode()

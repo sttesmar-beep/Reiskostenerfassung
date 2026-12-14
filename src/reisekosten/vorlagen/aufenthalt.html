@@ -7,9 +7,9 @@
 
 {% if not aufenthalt and not entwurf %}
 <form method="post" action="{{ basis }}/rechnungen" enctype="multipart/form-data" class="zeile kein-druck">
-  <label>Aus Hotelrechnung ausfüllen (PDF)
+  <label>Aus Hotelrechnung ausfüllen (PDF oder Foto)
     <input type="file" name="datei" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic" required>
-    <small>Daten, Hotel und Kosten werden vorgeschlagen – du prüfst und bestätigst.</small>
+    <small>Daten, Hotel und Kosten werden vorgeschlagen – du prüfst und bestätigst. Fotos und Scans werden per Texterkennung gelesen (einige Sekunden).</small>
   </label>
   <button type="submit">Hochladen und auslesen</button>
 </form>
@@ -132,7 +132,7 @@
 <ul>
   {%- for b in belege %}
   <li><a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a> <small>({{ (b.groesse / 1024) | round(0) | int }} KB)</small>
-    {%- if b.typ == "application/pdf" %} <a class="knopf leise-link" href="{{ basis }}/belege/{{ b.id }}/auslesen#vorschlag">Kosten auslesen</a>{% endif %}
+    {%- if b.typ != "image/heic" %} <a class="knopf leise-link" href="{{ basis }}/belege/{{ b.id }}/auslesen#vorschlag">Kosten auslesen</a>{% endif %}
     <form method="post" action="{{ basis }}/belege/{{ b.id }}/loeschen" class="inline" data-rueckfrage="Beleg endgültig löschen?"><button type="submit" class="leise">Löschen</button></form></li>
   {%- endfor %}
 </ul>

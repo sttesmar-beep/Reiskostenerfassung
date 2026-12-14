@@ -43,8 +43,9 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 1. **Grunddaten**: Beginn der doppelten Haushaltsführung, Wohn-/Arbeitsort, Entfernungen.
 2. **Neue Woche** je Aufenthalt am Arbeitsort (Abfahrt und Ankunft zu Hause); Vorschlag = letzte Woche + 7 Tage.
    Hotelkosten laut Rechnung als Positionen (Frühstück getrennt), Belege als Foto oder PDF hochladen.
-   Schneller: unter „Neue Woche“ die Hotelrechnung (PDF) hochladen – Daten, Hotel und Kosten werden vorgeschlagen,
-   du prüfst und legst an. Bei vorhandenen Belegen: „Kosten auslesen“.
+   Schneller: unter „Neue Woche“ die Hotelrechnung (PDF oder Foto) hochladen – Daten, Hotel und Kosten werden
+   vorgeschlagen, du prüfst und legst an. Bei vorhandenen Belegen: „Kosten auslesen“. Fotos und Scans liest die
+   Texterkennung (tesseract); lokal dafür `sudo apt-get install tesseract-ocr tesseract-ocr-deu poppler-utils`.
 3. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 4. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
 5. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
@@ -52,7 +53,7 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 ## Aufbau
 | Bereich | Ordner/Dateien |
 |---|---|
-| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `pwa.py`, `vorlagen/`, `statisch/` |
+| Code | `src/reisekosten/` – `berechnung.py` (alle Beträge), `steuersaetze.py` (Sätze je Jahr), `speicher.py` (Datenbank), `routen.py` (Seiten), `export.py` (WISO, CSV, ZIP), `belege.py`, `rechnung.py` (Rechnung auslesen), `texterkennung.py` (OCR), `pwa.py`, `vorlagen/`, `statisch/` |
 | Tests, Testdaten-Generator, Snapshot-Helfer | `tests/` |
 | Werkzeuge/Betrieb | `tools/` (Update, Sicherung, Probe, Wiederherstellung), `deploy/`, `Dockerfile` |
 | Doku | `docs/` |

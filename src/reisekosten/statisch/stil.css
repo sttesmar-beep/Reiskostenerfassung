@@ -35,10 +35,10 @@ th, td { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 1px solid var(
 th { background: var(--flaeche); font-weight: 600; }
 td.zahl, th.zahl { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 tr.summe td { font-weight: 700; border-top: 2px solid var(--text); }
-.tabelle { overflow-x: auto; }
+.tabelle { overflow-x: auto; max-width: 100%; min-width: 0; }
 
-form.raster { display: grid; grid-template-columns: 1fr; gap: 0.75rem; max-width: 40rem; }
-@media (min-width: 40rem) { form.raster { grid-template-columns: 1fr 1fr; } form.raster .breit { grid-column: 1 / -1; } }
+form.raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; max-width: 40rem; }
+@media (min-width: 40rem) { form.raster { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } form.raster .breit { grid-column: 1 / -1; } }
 label { display: block; font-weight: 600; }
 label small { font-weight: 400; display: block; }
 input, select, textarea { font: inherit; width: 100%; padding: 0.5rem; border: 1px solid #aab3bd; border-radius: 0.3rem; margin-top: 0.2rem; background: #fff; }

@@ -37,6 +37,20 @@ def test_kein_sql_aus_zusammengesetztem_text() -> None:
     assert treffer == []
 
 
+def test_programmaufrufe_nur_in_der_texterkennung() -> None:
+    """Externe Programme nur an einer Stelle (tesseract, pdftoppm), nie über eine Shell."""
+    muster = re.compile(r"\bsubprocess\b|os\.system|os\.popen|os\.exec|os\.spawn|shell\s*=\s*True")
+    treffer = [
+        f"{p.name}: {z.strip()}"
+        for p in QUELLEN
+        if p.name != "texterkennung.py"
+        for z in p.read_text("utf-8").splitlines()
+        if muster.search(z)
+    ]
+    assert treffer == []
+    assert "shell=True" not in (WURZEL / "src/reisekosten/texterkennung.py").read_text("utf-8")
+
+
 @pytest.mark.repository
 def test_keine_echten_belege_im_repository() -> None:
     """BL-02: Belege/Lohnabrechnungen nie ins Repository; Testbelege nur unter tests/."""

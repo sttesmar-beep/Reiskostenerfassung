@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData, UploadFile
 
@@ -726,12 +727,8 @@ def _positionen_aus_zeilen(zeilen: list[dict[str, str]], a: Aufenthalt) -> list[
 
 
 def _lies(request: Request, b: Beleg) -> rechnung.Vorschlag:
-    if b.typ != "application/pdf":
-        v = rechnung.Vorschlag()
-        v.hinweise.append("Fotos werden noch nicht ausgelesen – bitte die Werte von Hand eintragen.")
-        return v
     datei = belege.pfad(einstellungen(request).datenverzeichnis, b.datei)
-    return rechnung.lies_rechnung(rechnung.text_aus_pdf(datei.read_bytes()))
+    return rechnung.lies_datei(datei.read_bytes(), b.typ)
 
 
 def _werte_aus_vorschlag(v: rechnung.Vorschlag, basis: dict[str, str]) -> dict[str, str]:
@@ -761,7 +758,8 @@ async def aus_rechnung(request: Request, db: Db) -> Response:
         if len(inhalt) > belege.MAX_GROESSE:
             raise Ungueltig(f"Datei größer als {belege.MAX_GROESSE // (1024 * 1024)} MB.")
         typ = belege.erkenne_typ(inhalt[:16])
-        v = rechnung.lies_rechnung(rechnung.text_aus_pdf(inhalt)) if typ and typ[0] == "pdf" else None
+        # Texterkennung dauert Sekunden: nicht im Ereignis-Thread des Servers
+        v = await run_in_threadpool(rechnung.lies_datei, inhalt, typ[1]) if typ else None
         jahr = v.anreise.year if v and v.anreise else _aktuelles_jahr(request)
         try:
             relativ, mime, groesse = belege.speichere(
