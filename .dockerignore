@@ -1,0 +1,8 @@
+# Nur was das Image braucht; nie Daten, Geheimnisse oder Belege.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!tests/
+**/__pycache__

@@ -44,6 +44,9 @@ select = ["E", "F", "W", "B", "I", "UP", "S", "T20", "DTZ", "RUF"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-ra --strict-markers"
+markers = [
+    "repository: braucht das git-Repository (läuft in der CI, nicht im Container auf dem Server)",
+]
 filterwarnings = [
     "error",  # Warnungen gelten als Fehler
     # Einzige Ausnahme (bewusst, siehe docs/entscheidungen.md): Starlette empfiehlt httpx2 statt httpx für den

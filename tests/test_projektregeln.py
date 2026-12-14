@@ -4,6 +4,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 WURZEL = Path(__file__).resolve().parent.parent
 QUELLEN = sorted((WURZEL / "src").rglob("*.py"))
 
@@ -35,6 +37,7 @@ def test_kein_sql_aus_zusammengesetztem_text() -> None:
     assert treffer == []
 
 
+@pytest.mark.repository
 def test_keine_echten_belege_im_repository() -> None:
     """BL-02: Belege/Lohnabrechnungen nie ins Repository; Testbelege nur unter tests/."""
     endungen = (".pdf", ".jpg", ".jpeg", ".png", ".heic")
@@ -42,11 +45,13 @@ def test_keine_echten_belege_im_repository() -> None:
     assert verboten == []
 
 
+@pytest.mark.repository
 def test_keine_geheimnisse_im_repository() -> None:
     namen = [d for d in _git_dateien() if Path(d).name == ".env" or d.endswith((".pem", ".key"))]
     assert namen == []
 
 
+@pytest.mark.repository
 def test_datenordner_wird_ignoriert() -> None:
     zeilen = (WURZEL / ".gitignore").read_text("utf-8").splitlines()
     assert "daten/" in zeilen

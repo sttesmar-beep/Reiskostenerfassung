@@ -66,7 +66,7 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ---
 
 ## Dieses Projekt
-<!-- Projektstart: Schritte 1 und 2 abgeschlossen (CI grün); Schritt 3 (Sicherheit) umgesetzt 2026-12-14; Schritt 4 (Betrieb/Docker) offen. -->
+<!-- Projektstart: Schritte 1 und 2 abgeschlossen (CI grün); Schritt 3 (Sicherheit) umgesetzt 2026-12-14; Schritt 4 (Betrieb/Docker) umgesetzt, Erprobung auf dem Server offen. -->
 - Zweck: Erfassung eigener Dienstreisen (Angestellter) als Werbungskosten, Anlage N. Ergebnis pro Steuerjahr:
   „Eingabehilfe WISO“ (Werte in WISO-Feldreihenfolge, manuelle Übertragung – kein Import) + PDF mit Aufstellung und Belegen.
 - Nutzer: nur der Auftraggeber, eigenes Konto (Passwort-Hash, Sperre nach Fehlversuchen).
@@ -102,7 +102,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
   andere App: Streamlit „rbl_auswertung“ (systemd, /opt/rbl_auswertung, Port 8501).
   Reverse-Proxy: Traefik (Docker, /docker/traefik, network_mode host, nur Docker-Provider mit
   exposedbydefault=false, Zertifikate über certresolver „letsencrypt“, Entrypoint „websecure“). Firewall (ufw) inaktiv.
-  Geplant: Reisekosten als eigener Container mit Traefik-Labels, Traefik selbst bleibt unverändert. Python 3.12 vorhanden, kein PostgreSQL. 3,8 GB RAM, 34 GB frei. Adresse vorerst Unterpfad
+  Reisekosten als eigener Container (`deploy/docker-compose.yml`, Image auf dem Server gebaut) mit Traefik-Labels;
+  Traefik selbst bleibt unverändert. Update: `/opt/reisekosten/tools/update.sh` (Details: docs/betrieb.md). Python 3.12 vorhanden, kein PostgreSQL. 3,8 GB RAM, 34 GB frei. Adresse vorerst Unterpfad
   https://srv1454264.hstgr.cloud/reisekosten (Übergang; eigene Subdomain später empfohlen).
 - Push-Befehl / Branch: `git push -u origin claude/bold-galileo-o7494y` (nur nach Freigabe)
 - Besonderheiten: nur Inland (Auslandspauschalen später möglich); erstes Steuerjahr 2026.

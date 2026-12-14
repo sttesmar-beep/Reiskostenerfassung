@@ -1,0 +1,23 @@
+# Betrieb auf dem Server. Aufruf nur über tools/update.sh (setzt REISEKOSTEN_VERSION).
+name: reisekosten
+services:
+  reisekosten:
+    image: reisekosten:${REISEKOSTEN_VERSION:?Version fehlt}
+    container_name: reisekosten
+    restart: unless-stopped
+    env_file: /etc/reisekosten.env
+    volumes:
+      - /srv/reisekosten/daten:/daten
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Keine Port-Freigabe: erreichbar nur über Traefik (HTTPS).
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.reisekosten.rule=Host(`srv1454264.hstgr.cloud`) && PathPrefix(`/reisekosten`)
+      - traefik.http.routers.reisekosten.entrypoints=websecure
+      - traefik.http.routers.reisekosten.tls.certresolver=letsencrypt
+      - traefik.http.services.reisekosten.loadbalancer.server.port=8000

@@ -44,7 +44,7 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
 |---|---|
 | Code | `src/reisekosten/` |
 | Tests, Testdaten-Generator, Snapshot-Helfer | `tests/` |
-| Werkzeuge/Betrieb | `tools/` (folgt) |
+| Werkzeuge/Betrieb | `tools/` (Update, Sicherung, Probe, Wiederherstellung), `deploy/`, `Dockerfile` |
 | Doku | `docs/` |
 
 ## Betrieb
