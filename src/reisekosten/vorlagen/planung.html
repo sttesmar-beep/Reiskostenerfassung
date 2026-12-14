@@ -3,9 +3,14 @@
 <h1>Planung</h1>
 <p class="gedaempft">Kalenderwochen der nächsten Monate: wo schon gebucht ist, wo noch etwas fehlt und wo du frei hast.</p>
 
+<nav class="zeile kein-druck" aria-label="Ansicht">
+  {%- for a, text in [("kalender", "Kalender"), ("liste", "Liste")] %}
+  <a class="knopf{% if a != ansicht %} leise{% endif %}" href="{{ basis }}/planung?ansicht={{ a }}&amp;monate={{ monate }}"{% if a == ansicht %} aria-current="page"{% endif %}>{{ text }}</a>
+  {%- endfor %}
+</nav>
 <nav class="zeile kein-druck" aria-label="Zeitraum">
   {%- for m in auswahl %}
-  <a class="knopf{% if m != monate %} leise{% endif %}" href="{{ basis }}/planung?monate={{ m }}"{% if m == monate %} aria-current="page"{% endif %}>{{ m }} Monate</a>
+  <a class="knopf{% if m != monate %} leise{% endif %}" href="{{ basis }}/planung?ansicht={{ ansicht }}&amp;monate={{ m }}"{% if m == monate %} aria-current="page"{% endif %}>{{ m }} Monate</a>
   {%- endfor %}
 </nav>
 
@@ -16,6 +21,30 @@
   <span class="status frei">🏖️ frei: {{ anzahl["frei"] }}</span>
 </p>
 
+{% if ansicht == "kalender" %}
+{% for monat, wochen in je_monat %}
+<h2>{{ monat.month | monat }} {{ monat.year }}</h2>
+<div class="kalender">
+  <div class="kopfzeile"><span>KW</span>{% for t in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] %}<span>{{ t }}</span>{% endfor %}</div>
+  {%- for w in wochen %}
+  <div class="woche{% if w.status == 'fehlt' %} fehlt{% endif %}" id="w-{{ w.montag.isoformat() }}">
+    <span class="kw">{{ w.montag.isocalendar().week }}</span>
+    {%- for tag in w.tage %}
+    <span class="tag{% if tag == heute %} heute{% endif %}{% if tag.month != monat.month %} fremd{% endif %} sp-{{ loop.index0 }}">{{ tag.day }}</span>
+    {%- endfor %}
+    {%- for b in balken[w.montag] %}
+    {%- if b.aufenthalt %}
+    <a class="balken {{ b.art }} von-{{ b.von }} bis-{{ b.bis }}" href="{{ basis }}/aufenthalte/{{ b.aufenthalt.id }}" title="{{ b.text }}">{{ b.text }}</a>
+    {%- else %}
+    <a class="balken {{ b.art }} von-0 bis-6" href="{{ basis }}/planung?ansicht=liste&amp;monate={{ monate }}#w-{{ w.montag.isoformat() }}">{% if b.art == "fehlt" %}fehlt – anlegen oder frei{% else %}{{ b.text }}{% endif %}</a>
+    {%- endif %}
+    {%- endfor %}
+  </div>
+  {%- endfor %}
+</div>
+{% endfor %}
+<p class="gedaempft"><small><span class="punkt gebucht"></span> gebucht · <span class="punkt ohne_preis"></span> ohne Preis · <span class="punkt frei"></span> frei · <span class="punkt fehlt"></span> fehlt</small></p>
+{% else %}
 {% for monat, wochen in je_monat %}
 <h2>{{ monat.month | monat }} {{ monat.year }}</h2>
 <ul class="planliste">
@@ -49,4 +78,5 @@
   {%- endfor %}
 </ul>
 {% endfor %}
+{% endif %}
 {% endblock %}

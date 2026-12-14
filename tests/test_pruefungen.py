@@ -11,6 +11,7 @@ from reisekosten.pruefungen import (
     Wochenstatus,
     fehlende_wochen,
     hinweise_fuer_jahr,
+    kalenderbalken,
     planung,
     ueberschneidung,
     ueberschneidungen,
@@ -133,3 +134,25 @@ def test_planung_aufenthalt_schlaegt_bestaetigung() -> None:
         if w.montag == date(2027, 1, 4)
     ]
     assert w.status == Wochenstatus.OHNE_PREIS
+
+
+# --- Kalenderansicht: Balken je Woche --------------------------------------------------------------
+
+
+def test_kalenderbalken_aufenthalte_frei_und_fehlt() -> None:
+    heute = date(2026, 12, 14)
+    lang = aufenthalt("2026-12-10T07:00", "2026-12-15T18:00", 1)  # Do → Di der Folgewoche, ohne Preis
+    gebucht = _mit_hotel(aufenthalt("2026-12-16T07:00", "2026-12-17T18:00", 2))
+    wochen = planung([gebucht, lang], {date(2026, 12, 21): "Urlaub"}, None, heute, 1)
+    balken = {w.montag: kalenderbalken(w, heute) for w in wochen}
+    assert [(b.von, b.bis, b.art, b.aufenthalt) for b in balken[date(2026, 12, 7)]] == [
+        (3, 6, Wochenstatus.OHNE_PREIS, lang)  # abgeschnitten am Sonntag
+    ]
+    assert [(b.von, b.bis, b.art) for b in balken[date(2026, 12, 14)]] == [
+        (0, 1, Wochenstatus.OHNE_PREIS),  # Fortsetzung bis Dienstag
+        (2, 3, Wochenstatus.GEBUCHT),
+    ]
+    (frei,) = balken[date(2026, 12, 21)]
+    assert (frei.von, frei.bis, frei.art, frei.text) == (0, 6, Wochenstatus.FREI, "Urlaub")
+    (fehlt,) = balken[date(2026, 11, 30)]
+    assert (fehlt.von, fehlt.bis, fehlt.art) == (0, 6, Wochenstatus.FEHLT)

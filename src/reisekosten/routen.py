@@ -252,14 +252,14 @@ def _rueckweg(form: FormData, mo: date) -> str:
     if _feld(form, "zurueck") == "planung":
         monate = _feld(form, "monate")
         anzahl = int(monate) if monate.isdigit() and int(monate) in PLANUNG_MONATE else 6
-        return f"/planung?monate={anzahl}#w-{mo.isoformat()}"
+        return f"/planung?ansicht=liste&monate={anzahl}#w-{mo.isoformat()}"
     return f"/?jahr={mo.isocalendar().year}#pruefung"
 
 
 @router.get("/planung")
-def planung_seite(request: Request, db: Db, monate: int = 6) -> HTMLResponse:
-    """Kommende Wochen: gebucht, ohne Preis, frei (Urlaub) oder fehlt."""
-    if monate not in PLANUNG_MONATE:
+def planung_seite(request: Request, db: Db, monate: int = 6, ansicht: str = "kalender") -> HTMLResponse:
+    """Kommende Wochen: gebucht, ohne Preis, frei (Urlaub) oder fehlt – als Kalender oder Liste."""
+    if monate not in PLANUNG_MONATE or ansicht not in ("kalender", "liste"):
         return _nicht_gefunden(request)
     heute = _heute(request)
     wochen = pruefungen.planung(
@@ -278,6 +278,9 @@ def planung_seite(request: Request, db: Db, monate: int = 6) -> HTMLResponse:
         je_monat=sorted(je_monat.items()),
         anzahl=anzahl,
         diese_woche=pruefungen.montag(heute),
+        heute=heute,
+        ansicht=ansicht,
+        balken={w.montag: pruefungen.kalenderbalken(w, heute) for w in wochen},
         kosten={a.id: wochenkosten(a, heute).summe for w in wochen for a in w.aufenthalte},
     )
 

@@ -127,6 +127,10 @@ class Planwoche:
     def sonntag(self) -> date:
         return self.montag + timedelta(days=6)
 
+    @property
+    def tage(self) -> list[date]:
+        return [self.montag + timedelta(days=i) for i in range(7)]
+
 
 def _woche_von(a: Aufenthalt, mo: date) -> bool:
     return a.anreise.date() <= mo + timedelta(days=6) and a.abreise.date() >= mo
@@ -160,3 +164,27 @@ def planung(
             ergebnis.append(Planwoche(mo, donnerstag.replace(day=1), status, treffer, grund))
         mo += timedelta(days=7)
     return ergebnis
+
+
+@dataclass(frozen=True)
+class Balken:
+    """Ein Balken in der Kalenderansicht: Spalten 0 (Montag) bis 6 (Sonntag), beide einschließlich."""
+
+    von: int
+    bis: int
+    art: Wochenstatus
+    text: str
+    aufenthalt: Aufenthalt | None = None
+
+
+def kalenderbalken(w: Planwoche, heute: date) -> list[Balken]:
+    if not w.aufenthalte:
+        text = (w.grund or "frei") if w.status == Wochenstatus.FREI else "fehlt"
+        return [Balken(0, 6, w.status, text)]
+    balken = []
+    for a in w.aufenthalte:
+        von = max((a.anreise.date() - w.montag).days, 0)
+        bis = min((a.abreise.date() - w.montag).days, 6)
+        art = Wochenstatus.GEBUCHT if wochenkosten(a, heute).zimmer else Wochenstatus.OHNE_PREIS
+        balken.append(Balken(von, bis, art, a.unterkunft_name or "Aufenthalt", a))
+    return balken
