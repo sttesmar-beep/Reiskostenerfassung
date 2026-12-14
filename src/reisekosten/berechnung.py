@@ -491,7 +491,7 @@ class Kostenuebersicht:
     jahr: Kostensumme
 
 
-def _wochenkosten(a: Aufenthalt, heute: date) -> Wochenkosten:
+def wochenkosten(a: Aufenthalt, heute: date) -> Wochenkosten:
     betraege = dict.fromkeys(Positionsart, NULL)
     for p in a.positionen:
         betraege[p.art] += p.betrag
@@ -523,7 +523,7 @@ def _kostensumme(wochen: list[Wochenkosten], monat: date | None = None) -> Koste
 def kostenuebersicht(aufenthalte: list[Aufenthalt], jahr: int, heute: date) -> Kostenuebersicht:
     """Gezahlte Kosten je Woche und Monat; eine Woche zählt zum Monat ihrer Anreise."""
     wochen = [
-        _wochenkosten(a, heute)
+        wochenkosten(a, heute)
         for a in sorted(aufenthalte, key=lambda x: (x.anreise, x.id))
         if a.anreise.year == jahr
     ]

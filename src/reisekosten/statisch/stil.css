@@ -87,3 +87,16 @@ tr.geplant td { font-style: italic; }
   table.kosten th, table.kosten td { padding-left: 0.25rem; padding-right: 0.25rem; }
   table.kosten thead th { white-space: normal; }
 }
+.planzahlen { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.planliste { list-style: none; padding: 0; margin: 0 0 1rem; }
+.planliste li { border-left: 4px solid var(--linie); padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; background: var(--flaeche); border-radius: 4px; }
+.planliste li.gebucht { border-left-color: #2e7d32; }
+.planliste li.ohne_preis { border-left-color: #c77700; }
+.planliste li.frei { border-left-color: #0b5cad; }
+.planliste li.fehlt { border-left-color: #c62828; }
+.planliste li.jetzt { outline: 2px solid #0b5cad; }
+.planliste .kopf { display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; }
+.planliste .marke { margin-left: auto; white-space: nowrap; }
+.planliste form.zeile { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.3rem 0 0; align-items: center; }
+.planliste form.zeile input[type=text] { flex: 1; min-width: 8rem; }
+a.knopf.leise { background: #fff; color: var(--akzent); box-shadow: inset 0 0 0 1px var(--akzent); }

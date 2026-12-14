@@ -2,9 +2,19 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+from decimal import Decimal as D
 
-from reisekosten.pruefungen import fehlende_wochen, hinweise_fuer_jahr, ueberschneidung, ueberschneidungen
+from reisekosten.berechnung import Aufenthalt, Belegposition, Positionsart
+from reisekosten.pruefungen import (
+    Wochenstatus,
+    fehlende_wochen,
+    hinweise_fuer_jahr,
+    planung,
+    ueberschneidung,
+    ueberschneidungen,
+)
 from tests.test_berechnung import aufenthalt
 
 
@@ -71,3 +81,55 @@ def test_hinweise_fuer_jahr() -> None:
     texte = hinweise_fuer_jahr([a, b], BEGINN, 2026, date(2026, 10, 1), set())
     assert any("überschneiden sich" in t and "Di 15.09.2026" in t for t in texte)
     assert any("1 Kalenderwoche(n) ohne Aufenthalt" in t and "KW 39" in t for t in texte)
+
+
+# --- Planung über mehrere Monate -------------------------------------------------------------------
+
+
+def _mit_hotel(a: Aufenthalt, betrag: str = "150.00") -> Aufenthalt:
+    return replace(a, positionen=(Belegposition(Positionsart.UEBERNACHTUNG, D(betrag)),))
+
+
+def test_planung_status_je_woche() -> None:
+    heute = date(2026, 12, 14)
+    gebucht = _mit_hotel(aufenthalt("2026-12-15T07:00", "2026-12-17T18:00", 1))
+    ohne_preis = aufenthalt("2026-12-22T07:00", "2026-12-24T18:00", 2)
+    frei = {date(2026, 12, 28): "Urlaub", date(2026, 12, 15): "falsch"}  # 15.12. ist kein Montag
+    wochen = planung([ohne_preis, gebucht], frei, beginn=None, heute=heute, monate=2)
+    status = {w.montag: w.status for w in wochen}
+    assert status[date(2026, 12, 14)] == Wochenstatus.GEBUCHT
+    assert status[date(2026, 12, 21)] == Wochenstatus.OHNE_PREIS
+    assert status[date(2026, 12, 28)] == Wochenstatus.FREI
+    assert status[date(2027, 1, 4)] == Wochenstatus.FEHLT
+    w = next(w for w in wochen if w.montag == date(2026, 12, 28))
+    assert w.grund == "Urlaub"
+    assert next(w for w in wochen if w.montag == date(2026, 12, 14)).aufenthalte == (gebucht,)
+
+
+def test_planung_zeitraum_nach_donnerstag_der_woche() -> None:
+    # Dezember 2026: 1.12. ist Dienstag → Woche ab 30.11. (Donnerstag 3.12.) gehört zum Dezember.
+    wochen = planung([], {}, beginn=None, heute=date(2026, 12, 14), monate=3)
+    assert wochen[0].montag == date(2026, 11, 30) and wochen[0].monat == date(2026, 12, 1)
+    assert wochen[-1].montag == date(2027, 2, 22)  # Donnerstag 25.02.; ab 01.03. gehört zum März
+    # Januar 2027: 1.1. ist Freitag → Woche 28.12. (Do 31.12.) bleibt im Dezember
+    assert next(w for w in wochen if w.montag == date(2026, 12, 28)).monat == date(2026, 12, 1)
+    assert [w.montag.weekday() for w in wochen] == [0] * len(wochen)
+    assert len({w.montag for w in wochen}) == len(wochen) == 13
+
+
+def test_planung_ab_beginn_und_lange_woche_belegt_zwei_wochen() -> None:
+    lang = _mit_hotel(aufenthalt("2026-09-17T07:00", "2026-09-23T18:00", 1))  # Do → Mi der Folgewoche
+    wochen = planung([lang], {}, beginn=date(2026, 9, 15), heute=date(2026, 9, 20), monate=2)
+    assert [w.montag for w in wochen][:2] == [date(2026, 9, 14), date(2026, 9, 21)]  # vor dem 14.09. nichts
+    assert [w.status for w in wochen][:2] == [Wochenstatus.GEBUCHT, Wochenstatus.GEBUCHT]
+    assert wochen[2].status == Wochenstatus.FEHLT
+
+
+def test_planung_aufenthalt_schlaegt_bestaetigung() -> None:
+    a = aufenthalt("2027-01-05T07:00", "2027-01-07T18:00", 1)
+    (w,) = [
+        w
+        for w in planung([a], {date(2027, 1, 4): "Urlaub"}, None, date(2027, 1, 1), 1)
+        if w.montag == date(2027, 1, 4)
+    ]
+    assert w.status == Wochenstatus.OHNE_PREIS

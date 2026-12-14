@@ -35,6 +35,7 @@ from reisekosten.berechnung import (
     kostenuebersicht,
     vergleiche_bahncard,
     werte_jahr_aus,
+    wochenkosten,
 )
 from reisekosten.eingaben import Ungueltig
 from reisekosten.seiten import rendere
@@ -228,17 +229,57 @@ async def woche_bestaetigen(request: Request, db: Db, montag: str) -> Response:
         await form.close()
     jetzt: datetime = request.app.state.uhr()
     bestaetige_woche(db, mo, grund, jetzt.isoformat(timespec="seconds"))
-    return _weiter(request, f"/?jahr={mo.isocalendar().year}#pruefung")
+    return _weiter(request, _rueckweg(form, mo))
 
 
 @router.post("/wochen/{montag}/zuruecknehmen")
-def woche_zuruecknehmen(request: Request, db: Db, montag: str) -> Response:
+async def woche_zuruecknehmen(request: Request, db: Db, montag: str) -> Response:
+    form = await request.form()
+    await form.close()
     try:
         mo = _montag(montag)
     except Ungueltig as fehler:
         return _seite(request, "fehler.html", "Woche bestätigen", 400, meldung=str(fehler))
     nimm_bestaetigung_zurueck(db, mo)
-    return _weiter(request, f"/?jahr={mo.isocalendar().year}#pruefung")
+    return _weiter(request, _rueckweg(form, mo))
+
+
+PLANUNG_MONATE = (3, 6, 12)
+
+
+def _rueckweg(form: FormData, mo: date) -> str:
+    """Zurück zur aufrufenden Seite – nur feste Ziele, nie eine Adresse aus dem Formular."""
+    if _feld(form, "zurueck") == "planung":
+        monate = _feld(form, "monate")
+        anzahl = int(monate) if monate.isdigit() and int(monate) in PLANUNG_MONATE else 6
+        return f"/planung?monate={anzahl}#w-{mo.isoformat()}"
+    return f"/?jahr={mo.isocalendar().year}#pruefung"
+
+
+@router.get("/planung")
+def planung_seite(request: Request, db: Db, monate: int = 6) -> HTMLResponse:
+    """Kommende Wochen: gebucht, ohne Preis, frei (Urlaub) oder fehlt."""
+    if monate not in PLANUNG_MONATE:
+        return _nicht_gefunden(request)
+    heute = _heute(request)
+    wochen = pruefungen.planung(
+        liste_aufenthalte(db), bestaetigte_wochen(db), lade_grunddaten(db).dhf_beginn, heute, monate
+    )
+    je_monat: dict[date, list[pruefungen.Planwoche]] = {}
+    for w in wochen:
+        je_monat.setdefault(w.monat, []).append(w)
+    anzahl = {s: sum(1 for w in wochen if w.status == s) for s in pruefungen.Wochenstatus}
+    return _seite(
+        request,
+        "planung.html",
+        "Planung",
+        monate=monate,
+        auswahl=PLANUNG_MONATE,
+        je_monat=sorted(je_monat.items()),
+        anzahl=anzahl,
+        diese_woche=pruefungen.montag(heute),
+        kosten={a.id: wochenkosten(a, heute).summe for w in wochen for a in w.aufenthalte},
+    )
 
 
 # --- Grunddaten -------------------------------------------------------------------------------------
@@ -462,8 +503,22 @@ def _zielwochen(
 
 
 @router.get("/aufenthalte/neu")
-def aufenthalt_neu(request: Request, db: Db) -> HTMLResponse:
-    return _aufenthalt_seite(request, db, _vorschlag(liste_aufenthalte(db), request.app.state.uhr()), None)
+def aufenthalt_neu(request: Request, db: Db, woche: str | None = None) -> HTMLResponse:
+    """Neue Woche; mit `woche` (Montag, aus der Planung) wie die letzte, aber in dieser Kalenderwoche."""
+    alle = liste_aufenthalte(db)
+    jetzt: datetime = request.app.state.uhr()
+    if woche is None:
+        return _aufenthalt_seite(request, db, _vorschlag(alle, jetzt), None)
+    try:
+        mo = _montag(woche)
+    except Ungueltig as fehler:
+        return _seite(request, "fehler.html", "Neue Woche", 400, meldung=str(fehler))
+    werte = _vorschlag(alle, jetzt)
+    an, ab = datetime.fromisoformat(werte["anreise"]), datetime.fromisoformat(werte["abreise"])
+    verschiebung = mo - pruefungen.montag(an.date())
+    werte["anreise"] = (an + verschiebung).isoformat(timespec="minutes")
+    werte["abreise"] = (ab + verschiebung).isoformat(timespec="minutes")
+    return _aufenthalt_seite(request, db, werte, None)
 
 
 async def _formular(request: Request) -> FormData:

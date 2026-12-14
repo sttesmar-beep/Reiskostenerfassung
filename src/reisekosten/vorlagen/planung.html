@@ -1,0 +1,52 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Planung</h1>
+<p class="gedaempft">Kalenderwochen der nächsten Monate: wo schon gebucht ist, wo noch etwas fehlt und wo du frei hast.</p>
+
+<nav class="zeile kein-druck" aria-label="Zeitraum">
+  {%- for m in auswahl %}
+  <a class="knopf{% if m != monate %} leise{% endif %}" href="{{ basis }}/planung?monate={{ m }}"{% if m == monate %} aria-current="page"{% endif %}>{{ m }} Monate</a>
+  {%- endfor %}
+</nav>
+
+<p class="planzahlen">
+  <span class="status fehlt">❌ fehlt: {{ anzahl["fehlt"] }}</span>
+  <span class="status ohne_preis">⚠️ ohne Preis: {{ anzahl["ohne_preis"] }}</span>
+  <span class="status gebucht">✅ gebucht: {{ anzahl["gebucht"] }}</span>
+  <span class="status frei">🏖️ frei: {{ anzahl["frei"] }}</span>
+</p>
+
+{% for monat, wochen in je_monat %}
+<h2>{{ monat.month | monat }} {{ monat.year }}</h2>
+<ul class="planliste">
+  {%- for w in wochen %}
+  <li id="w-{{ w.montag.isoformat() }}" class="status {{ w.status }}{% if w.montag == diese_woche %} jetzt{% endif %}">
+    <div class="kopf"><strong>KW {{ w.montag.isocalendar().week }}</strong>
+      <span class="gedaempft">{{ w.montag | datum }} – {{ w.sonntag | datum }}</span>
+      {%- if w.montag == diese_woche %} <small>(diese Woche)</small>{% endif %}
+      <span class="marke">{% if w.status == "gebucht" %}✅ gebucht{% elif w.status == "ohne_preis" %}⚠️ ohne Preis{% elif w.status == "frei" %}🏖️ frei{% else %}❌ fehlt{% endif %}</span>
+    </div>
+    {%- for a in w.aufenthalte %}
+    <div><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>
+      {%- if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}
+      {%- if kosten[a.id] %} · {{ kosten[a.id] | euro }}{% else %} · <a href="{{ basis }}/aufenthalte/{{ a.id }}#kosten">Preis eintragen</a>{% endif %}</div>
+    {%- endfor %}
+    {%- if w.status == "frei" %}
+    <form method="post" action="{{ basis }}/wochen/{{ w.montag.isoformat() }}/zuruecknehmen" class="zeile">
+      <span>{{ w.grund or "frei" }}</span>
+      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">
+      <button type="submit" class="leise">Zurücknehmen</button>
+    </form>
+    {%- elif w.status == "fehlt" %}
+    <form method="post" action="{{ basis }}/wochen/{{ w.montag.isoformat() }}/bestaetigen" class="zeile">
+      <a class="knopf" href="{{ basis }}/aufenthalte/neu?woche={{ w.montag.isoformat() }}">Woche anlegen</a>
+      <input type="text" name="grund" maxlength="200" placeholder="oder: Urlaub …" aria-label="Grund für KW {{ w.montag.isocalendar().week }}">
+      <input type="hidden" name="zurueck" value="planung"><input type="hidden" name="monate" value="{{ monate }}">
+      <button type="submit" class="leise">Frei</button>
+    </form>
+    {%- endif %}
+  </li>
+  {%- endfor %}
+</ul>
+{% endfor %}
+{% endblock %}

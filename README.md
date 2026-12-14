@@ -54,9 +54,11 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Aufenthalt (z. B. Urlaub) mit Grund per „Stimmt so“ bestätigen.
 3. **Kosten**: was du tatsächlich bezahlt hast (ohne Steuerwerte), nach Monaten und Wochen, mit Durchschnitt je Nacht.
    Schon gebuchte Wochen einfach mit Anreise in der Zukunft und gebuchtem Preis anlegen – sie erscheinen als „geplant“.
-4. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
-5. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
-6. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
+4. **Planung**: die nächsten 3/6/12 Monate je Kalenderwoche – gebucht, ohne Preis, frei (Urlaub) oder fehlt.
+   Fehlende Woche direkt anlegen (Tage und Zeiten wie zuletzt) oder als „Frei“ mit Grund markieren, auch im Voraus.
+5. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
+6. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
+7. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
 
 ## Aufbau
 | Bereich | Ordner/Dateien |

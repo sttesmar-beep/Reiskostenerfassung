@@ -6,10 +6,12 @@ Die Beträge rechnet weiterhin nur berechnung.py; hier wird nur geprüft und ben
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
 from datetime import date, timedelta
+from enum import StrEnum
 
-from reisekosten.berechnung import Aufenthalt
+from reisekosten.berechnung import Aufenthalt, plus_monate, wochenkosten
 from reisekosten.eingaben import datum_de, wochentag
 
 
@@ -101,3 +103,60 @@ def hinweise_fuer_jahr(
             "nachtragen oder mit „Stimmt so“ bestätigen (z. B. Urlaub)."
         )
     return hinweise
+
+
+# --- Planung über mehrere Monate ---------------------------------------------------------------------
+
+
+class Wochenstatus(StrEnum):
+    GEBUCHT = "gebucht"  # Woche angelegt, Hotelpreis bekannt
+    OHNE_PREIS = "ohne_preis"  # Woche angelegt, noch keine Übernachtung eingetragen
+    FREI = "frei"  # bestätigt ohne Aufenthalt (z. B. Urlaub)
+    FEHLT = "fehlt"
+
+
+@dataclass(frozen=True)
+class Planwoche:
+    montag: date
+    monat: date  # erster Tag des Monats, in dem der Donnerstag der Woche liegt (wie bei der KW)
+    status: Wochenstatus
+    aufenthalte: tuple[Aufenthalt, ...] = ()
+    grund: str = ""
+
+    @property
+    def sonntag(self) -> date:
+        return self.montag + timedelta(days=6)
+
+
+def _woche_von(a: Aufenthalt, mo: date) -> bool:
+    return a.anreise.date() <= mo + timedelta(days=6) and a.abreise.date() >= mo
+
+
+def planung(
+    aufenthalte: Iterable[Aufenthalt],
+    bestaetigt: Mapping[date, str],
+    beginn: date | None,
+    heute: date,
+    monate: int,
+) -> list[Planwoche]:
+    """Kalenderwochen des laufenden und der folgenden Monate (insgesamt `monate`) mit ihrem Status;
+    Wochen vor Beginn der doppelten Haushaltsführung fehlen."""
+    von = heute.replace(day=1)
+    bis = plus_monate(von, monate)
+    sortiert = sorted(aufenthalte, key=lambda x: (x.anreise, x.id))
+    mo = montag(von)
+    if beginn is not None:
+        mo = max(mo, montag(beginn))
+    ergebnis = []
+    while (donnerstag := mo + timedelta(days=3)) < bis:
+        if donnerstag >= von:
+            treffer = tuple(a for a in sortiert if _woche_von(a, mo))
+            if treffer:
+                mit_preis = any(wochenkosten(a, heute).zimmer for a in treffer)
+                status = Wochenstatus.GEBUCHT if mit_preis else Wochenstatus.OHNE_PREIS
+            else:
+                status = Wochenstatus.FREI if mo in bestaetigt else Wochenstatus.FEHLT
+            grund = bestaetigt.get(mo, "") if status == Wochenstatus.FREI else ""
+            ergebnis.append(Planwoche(mo, donnerstag.replace(day=1), status, treffer, grund))
+        mo += timedelta(days=7)
+    return ergebnis

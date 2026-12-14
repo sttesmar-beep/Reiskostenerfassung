@@ -94,7 +94,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 32  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 33  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
@@ -478,3 +478,50 @@ def test_kostenseite_leer_und_ungueltiges_jahr(c: TestClient) -> None:
     assert "Noch keine Wochen" in c.get("/kosten?jahr=2026").text
     assert c.get("/kosten?jahr=1999").status_code == 404
     assert c.get("/kosten?jahr=abc").status_code == 422
+
+
+# --- Planung über mehrere Monate (Uhr steht auf Mo 14.12.2026) --------------------------------------------
+
+
+def test_planung_zeigt_status_und_urlaub_im_voraus(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c, anreise="2026-12-15T07:30", abreise="2026-12-17T17:00", unterkunft="Hotel <Plan>")
+    assert (
+        c.post(f"/aufenthalte/{nr}/positionen", data={"art": "uebernachtung", "betrag": "150"}).status_code
+        == 303
+    )
+    _woche(c, anreise="2026-12-22T07:30", abreise="2026-12-24T17:00")
+
+    antwort = c.post(
+        "/wochen/2027-01-04/bestaetigen", data={"grund": "Urlaub <Ski>", "zurueck": "planung", "monate": "3"}
+    )
+    assert antwort.status_code == 303
+    assert antwort.headers["location"] == "/reisekosten/planung?monate=3#w-2027-01-04"
+
+    text = c.get("/planung?monate=3").text
+    assert "Hotel &lt;Plan&gt;" in text and "150,00 €" in text
+    assert "ohne Preis" in text
+    assert "Urlaub &lt;Ski&gt;" in text
+    assert 'id="w-2027-01-11"' in text and "/aufenthalte/neu?woche=2027-01-11" in text  # fehlt
+    assert "Dezember 2026" in text and "Februar 2027" in text and "März 2027" not in text
+
+    zurueck = c.post("/wochen/2027-01-04/zuruecknehmen", data={"zurueck": "planung", "monate": "3"})
+    assert zurueck.headers["location"] == "/reisekosten/planung?monate=3#w-2027-01-04"
+    assert "Urlaub &lt;Ski&gt;" not in c.get("/planung?monate=3").text
+
+
+def test_planung_rueckweg_nur_erlaubte_werte(c: TestClient) -> None:
+    for daten in ({"zurueck": "https://boese.example"}, {"zurueck": "planung", "monate": "7"}, {}):
+        antwort = c.post("/wochen/2027-01-04/bestaetigen", data={"grund": "", **daten})
+        ort = antwort.headers["location"]
+        assert ort in ("/reisekosten/?jahr=2027#pruefung", "/reisekosten/planung?monate=6#w-2027-01-04"), ort
+    assert c.get("/planung?monate=7").status_code == 404
+    assert c.get("/planung").status_code == 200
+
+
+def test_neue_woche_aus_planung_vorbelegt(c: TestClient) -> None:
+    _woche(c, anreise="2026-12-15T06:45", abreise="2026-12-17T18:10")
+    seite = c.get("/aufenthalte/neu?woche=2027-01-11").text
+    assert 'value="2027-01-12T06:45"' in seite and 'value="2027-01-14T18:10"' in seite  # Di–Do wie zuletzt
+    assert c.get("/aufenthalte/neu?woche=2027-01-12").status_code == 400  # kein Montag
+    assert c.get("/aufenthalte/neu?woche=abc").status_code == 400
