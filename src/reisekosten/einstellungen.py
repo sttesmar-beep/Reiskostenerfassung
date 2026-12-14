@@ -1,0 +1,46 @@
+"""Einstellungen aus Umgebungsvariablen.
+
+Alle Pfade sind per Umgebungsvariable umlenkbar, damit Tests nie echte Daten oder Systemdateien anfassen.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+STANDARD_PFAD_PRAEFIX = "/reisekosten"
+
+
+class EinstellungsFehler(ValueError):
+    """Eine Umgebungsvariable hat einen ungültigen Wert."""
+
+
+@dataclass(frozen=True)
+class Einstellungen:
+    datenverzeichnis: Path
+    pfad_praefix: str
+    log_level: str
+
+
+def _normalisiere_praefix(wert: str) -> str:
+    wert = wert.strip()
+    if wert in ("", "/"):
+        return ""
+    if not wert.startswith("/"):
+        raise EinstellungsFehler(f"REISEKOSTEN_PFAD_PRAEFIX muss mit '/' beginnen: {wert!r}")
+    return wert.rstrip("/")
+
+
+def lade_einstellungen(umgebung: Mapping[str, str] | None = None) -> Einstellungen:
+    """Liest die Einstellungen; ohne Angabe aus os.environ."""
+    env = os.environ if umgebung is None else umgebung
+    log_level = env.get("REISEKOSTEN_LOGLEVEL", "INFO").strip().upper()
+    if log_level not in ("DEBUG", "INFO", "WARNING", "ERROR"):
+        raise EinstellungsFehler(f"REISEKOSTEN_LOGLEVEL ungültig: {log_level!r}")
+    return Einstellungen(
+        datenverzeichnis=Path(env.get("REISEKOSTEN_DATENVERZEICHNIS", "daten")),
+        pfad_praefix=_normalisiere_praefix(env.get("REISEKOSTEN_PFAD_PRAEFIX", STANDARD_PFAD_PRAEFIX)),
+        log_level=log_level,
+    )

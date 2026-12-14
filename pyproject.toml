@@ -1,0 +1,55 @@
+[project]
+name = "reisekosten"
+version = "0.1.0"
+description = "Erfassung von Werbungskosten (doppelte Haushaltsführung, Wege zur Arbeit, Reisekosten) mit Eingabehilfe für WISO"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "jinja2>=3.1,<4",
+    "uvicorn>=0.30,<1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27,<1",
+    "mypy>=1.13,<2",
+    "pytest>=8,<10",
+    "ruff>=0.8,<1",
+]
+
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reisekosten"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+# E/F/W: Fehler, B: typische Fallen, I: Importreihenfolge, UP: moderne Syntax,
+# S: Sicherheit (u. a. SQL-Zusammenbau), T20: kein print, DTZ: Zeitzonen, RUF: ruff-eigene Regeln
+select = ["E", "F", "W", "B", "I", "UP", "S", "T20", "DTZ", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]  # assert ist in Tests erlaubt
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error",  # Warnungen gelten als Fehler
+    # Einzige Ausnahme (bewusst, siehe docs/entscheidungen.md): Starlette empfiehlt httpx2 statt httpx für den
+    # TestClient. Freigegeben ist httpx; Umstieg auf httpx2 erst nach Freigabe.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated:starlette.exceptions.StarletteDeprecationWarning",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]

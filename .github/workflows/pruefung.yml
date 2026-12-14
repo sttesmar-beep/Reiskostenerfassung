@@ -1,6 +1,4 @@
-# Automatische Prüfung bei jedem Push und Pull Request.
-# PLATZHALTER: Beim Projektstart (PROJEKTSTART.md, Schritt 2) durch die echten Schritte der gewählten Technik ersetzen:
-# Format, Linter, Typprüfung, Tests, Start-/Seitenprüfung.
+# Automatische Prüfung bei jedem Push und Pull Request – dieselben Befehle wie lokal (siehe README).
 name: Prüfung
 
 on:
@@ -19,5 +17,29 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Noch nicht eingerichtet
-        run: echo "::warning::Prüfung noch nicht eingerichtet – siehe PROJEKTSTART.md, Schritt 2."
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: uv installieren (feste Version)
+        run: python -m pip install "uv==0.11.32"
+      - name: Pakete aus der Lock-Datei
+        run: uv sync --locked
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Linter
+        run: uv run ruff check .
+      - name: Tests
+        run: uv run pytest
+      - name: Typprüfung
+        run: uv run mypy
+      - name: Start- und Seitenprüfung (echter Server)
+        env:
+          REISEKOSTEN_DATENVERZEICHNIS: ${{ runner.temp }}/daten
+          REISEKOSTEN_PORT: "8765"
+        run: |
+          uv run python -m reisekosten > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/gesundheit && break; sleep 1; done
+          curl -sf http://127.0.0.1:8765/gesundheit
+          curl -sf http://127.0.0.1:8765/ | grep -q "<h1>Übersicht</h1>"
+          kill %1 || true
+          cat "$RUNNER_TEMP/server.log"
