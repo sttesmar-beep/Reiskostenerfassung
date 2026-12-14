@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from reisekosten.steuersaetze import UnbekanntesSteuerjahr, saetze
@@ -428,4 +428,110 @@ def vergleiche_bahncard(
         vergleichspreise=sum(mit, NULL),
         fahrten_mit_preis=len(mit),
         fahrten_ohne_preis=len(im_jahr) - len(mit),
+    )
+
+
+# --- Kostenübersicht: was tatsächlich bezahlt wurde (keine Steuerregel, keine Kürzungen) -------------
+
+
+def _je_nacht(betrag: Decimal, naechte: int) -> Decimal | None:
+    if naechte <= 0 or not betrag:
+        return None
+    return (betrag / naechte).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+@dataclass(frozen=True)
+class Wochenkosten:
+    aufenthalt: Aufenthalt
+    geplant: bool  # Anreise liegt nach heute (gebuchte, noch nicht angetretene Woche)
+    zimmer: Decimal  # Übernachtung, auch „inkl. Frühstück“ voll (so wurde es bezahlt)
+    fruehstueck: Decimal
+    city_tax: Decimal
+    sonstiges: Decimal
+    erstattung: Decimal
+
+    @property
+    def naechte(self) -> int:
+        return (self.aufenthalt.abreise.date() - self.aufenthalt.anreise.date()).days
+
+    @property
+    def summe(self) -> Decimal:
+        return self.zimmer + self.fruehstueck + self.city_tax + self.sonstiges - self.erstattung
+
+    @property
+    def zimmer_je_nacht(self) -> Decimal | None:
+        return _je_nacht(self.zimmer, self.naechte)
+
+    @property
+    def alles_je_nacht(self) -> Decimal | None:
+        return _je_nacht(self.summe, self.naechte) if self.zimmer else None
+
+
+@dataclass(frozen=True)
+class Kostensumme:
+    """Summe über mehrere Wochen (Monat oder Jahr). Durchschnitte nur über Wochen mit Hotelrechnung."""
+
+    wochen: int
+    naechte: int
+    summe: Decimal
+    geplant: Decimal
+    zimmer_je_nacht: Decimal | None
+    alles_je_nacht: Decimal | None
+    monat: date | None = None  # erster Tag des Monats; None = ganzes Jahr
+
+    @property
+    def bisher(self) -> Decimal:
+        return self.summe - self.geplant
+
+
+@dataclass(frozen=True)
+class Kostenuebersicht:
+    wochen: tuple[Wochenkosten, ...]
+    monate: tuple[Kostensumme, ...]
+    jahr: Kostensumme
+
+
+def _wochenkosten(a: Aufenthalt, heute: date) -> Wochenkosten:
+    betraege = dict.fromkeys(Positionsart, NULL)
+    for p in a.positionen:
+        betraege[p.art] += p.betrag
+    return Wochenkosten(
+        aufenthalt=a,
+        geplant=a.anreise.date() > heute,
+        zimmer=betraege[Positionsart.UEBERNACHTUNG] + betraege[Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK],
+        fruehstueck=betraege[Positionsart.FRUEHSTUECK],
+        city_tax=betraege[Positionsart.CITY_TAX],
+        sonstiges=betraege[Positionsart.SONSTIGES],
+        erstattung=a.erstattung_arbeitgeber,
+    )
+
+
+def _kostensumme(wochen: list[Wochenkosten], monat: date | None = None) -> Kostensumme:
+    mit_zimmer = [w for w in wochen if w.zimmer]
+    naechte_mit_zimmer = sum(w.naechte for w in mit_zimmer)
+    return Kostensumme(
+        wochen=len(wochen),
+        naechte=sum(w.naechte for w in wochen),
+        summe=sum((w.summe for w in wochen), NULL),
+        geplant=sum((w.summe for w in wochen if w.geplant), NULL),
+        zimmer_je_nacht=_je_nacht(sum((w.zimmer for w in mit_zimmer), NULL), naechte_mit_zimmer),
+        alles_je_nacht=_je_nacht(sum((w.summe for w in mit_zimmer), NULL), naechte_mit_zimmer),
+        monat=monat,
+    )
+
+
+def kostenuebersicht(aufenthalte: list[Aufenthalt], jahr: int, heute: date) -> Kostenuebersicht:
+    """Gezahlte Kosten je Woche und Monat; eine Woche zählt zum Monat ihrer Anreise."""
+    wochen = [
+        _wochenkosten(a, heute)
+        for a in sorted(aufenthalte, key=lambda x: (x.anreise, x.id))
+        if a.anreise.year == jahr
+    ]
+    je_monat: dict[date, list[Wochenkosten]] = defaultdict(list)
+    for w in wochen:
+        je_monat[w.aufenthalt.anreise.date().replace(day=1)].append(w)
+    return Kostenuebersicht(
+        wochen=tuple(wochen),
+        monate=tuple(_kostensumme(ws, monat) for monat, ws in sorted(je_monat.items())),
+        jahr=_kostensumme(wochen),
     )

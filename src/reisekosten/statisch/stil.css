@@ -78,3 +78,12 @@ table.drive td.name { overflow-wrap: anywhere; min-width: 8rem; }
 .wochenliste li { margin-bottom: 0.4rem; }
 .wochenliste form.zeile { display: flex; flex-wrap: nowrap; gap: 0.4rem; margin: 0.2rem 0 0; }
 .wochenliste form.zeile input { flex: 1; min-width: 0; }
+tr.geplant td { font-style: italic; }
+.nur-handy { display: none; }
+@media (max-width: 40rem) {
+  .neben { display: none; }
+  .nur-handy { display: inline; }
+  table.kosten { font-size: 0.85rem; }
+  table.kosten th, table.kosten td { padding-left: 0.25rem; padding-right: 0.25rem; }
+  table.kosten thead th { white-space: normal; }
+}

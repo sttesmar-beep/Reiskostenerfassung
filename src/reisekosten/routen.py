@@ -32,6 +32,7 @@ from reisekosten.berechnung import (
     Positionsart,
     berechne,
     dhf_verpflegungsende,
+    kostenuebersicht,
     vergleiche_bahncard,
     werte_jahr_aus,
 )
@@ -160,6 +161,24 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
             if mo.isocalendar().year == jahr
         ],
         grunddaten_fehlen=g.dhf_beginn is None or g.km_familienheimfahrt is None or g.km_arbeitsweg is None,
+    )
+
+
+@router.get("/kosten")
+def kosten(request: Request, db: Db, jahr: int | None = None) -> HTMLResponse:
+    """Was tatsächlich bezahlt wurde (Hotelrechnungen), nach Wochen und Monaten – keine Steuerwerte."""
+    jahr = jahr or _aktuelles_jahr(request)
+    if not 2000 <= jahr <= 2100:
+        return _nicht_gefunden(request)
+    alle = liste_aufenthalte(db)
+    jahre = sorted({_aktuelles_jahr(request), jahr} | {a.anreise.year for a in alle})
+    return _seite(
+        request,
+        "kosten.html",
+        "Kosten",
+        jahr=jahr,
+        jahre=jahre,
+        k=kostenuebersicht(alle, jahr, _heute(request)),
     )
 
 

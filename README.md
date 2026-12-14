@@ -52,9 +52,11 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Rechnungen werden gemeldet.
    **Prüfung** in der Übersicht: sich überschneidende Wochen werden abgelehnt bzw. gemeldet; Kalenderwochen ohne
    Aufenthalt (z. B. Urlaub) mit Grund per „Stimmt so“ bestätigen.
-3. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
-4. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
-5. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
+3. **Kosten**: was du tatsächlich bezahlt hast (ohne Steuerwerte), nach Monaten und Wochen, mit Durchschnitt je Nacht.
+   Schon gebuchte Wochen einfach mit Anreise in der Zukunft und gebuchtem Preis anlegen – sie erscheinen als „geplant“.
+4. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
+5. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
+6. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
 
 ## Aufbau
 | Bereich | Ordner/Dateien |

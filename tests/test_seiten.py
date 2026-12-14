@@ -94,7 +94,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 31  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 32  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())
@@ -446,3 +446,35 @@ def test_vorhandene_ueberschneidung_wird_gewarnt(c: TestClient, tmp_path: Path) 
         db.close()
     assert "überschneiden sich" in c.get("/?jahr=2026").text
     assert "überschneiden sich" in c.get("/jahr/2026").text
+
+
+# --- Kostenübersicht (nur Gezahltes) -------------------------------------------------------------------
+
+
+def test_kostenseite_wochen_monate_und_geplant(c: TestClient) -> None:
+    nr = _woche(c, unterkunft="Hotel <\"Ä&%'_;>")
+    _ibis(c, nr)  # 166,95 + 40,50 + 6,00 = 213,45 für 3 Nächte
+    geplant = _woche(c, anreise="2026-12-22T07:30", abreise="2026-12-24T17:00")  # Uhr steht auf 14.12.2026
+    assert (
+        c.post(
+            f"/aufenthalte/{geplant}/positionen", data={"art": "uebernachtung", "betrag": "150"}
+        ).status_code
+        == 303
+    )
+
+    seite = c.get("/kosten?jahr=2026")
+    assert seite.status_code == 200
+    text = seite.text
+    assert "Hotel &lt;&#34;Ä&amp;%&#39;_;&gt;" in text
+    assert "213,45 €" in text and "55,65 €" in text  # Zimmer je Nacht 166,95 / 3
+    assert "71,15 €" in text  # alles je Nacht 213,45 / 3
+    assert "September 2026" in text and "Dezember 2026" in text
+    assert "geplant" in text.lower() and "150,00 €" in text
+    assert "363,45 €" in text  # Jahr gesamt
+    assert "Verpflegung" not in text  # keine Steuerwerte
+
+
+def test_kostenseite_leer_und_ungueltiges_jahr(c: TestClient) -> None:
+    assert "Noch keine Wochen" in c.get("/kosten?jahr=2026").text
+    assert c.get("/kosten?jahr=1999").status_code == 404
+    assert c.get("/kosten?jahr=abc").status_code == 422
