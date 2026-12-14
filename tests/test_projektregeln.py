@@ -25,8 +25,13 @@ def test_quellen_vorhanden() -> None:
 
 def test_kein_sql_aus_zusammengesetztem_text() -> None:
     """Datenbankabfragen nur mit Parametern (BL/Sicherheit)."""
-    muster = re.compile(r"\.execute(many)?\(\s*(f[\"']|[\"'].*[\"']\s*(%|\+|\.format))")
-    treffer = [f"{p}: {z}" for p in QUELLEN for z in p.read_text("utf-8").splitlines() if muster.search(z)]
+    muster = re.compile(r"\.execute(many|script)?\(\s*(f[\"']|[\"'].*[\"']\s*(%|\+|\.format)|\w+\s*\))")
+    treffer = [
+        f"{p}: {z}"
+        for p in QUELLEN
+        for z in p.read_text("utf-8").splitlines()
+        if muster.search(z) and "# sql-erlaubt:" not in z
+    ]
     assert treffer == []
 
 

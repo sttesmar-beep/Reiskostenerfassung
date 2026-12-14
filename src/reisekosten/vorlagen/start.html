@@ -2,4 +2,7 @@
 {% block inhalt %}
 <h1>{{ titel }}</h1>
 <p>{{ hinweis }}</p>
+<form method="post" action="{{ abmelden_url }}">
+  <p>Angemeldet als {{ benutzer }} <button type="submit">Abmelden</button></p>
+</form>
 {% endblock %}

@@ -66,7 +66,7 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
 ---
 
 ## Dieses Projekt
-<!-- Projektstart: Schritt 1 abgeschlossen; Schritt 2 (Grundgerüst) umgesetzt am 2026-12-14, CI-Nachweis ausstehend. -->
+<!-- Projektstart: Schritte 1 und 2 abgeschlossen (CI grün); Schritt 3 (Sicherheit) umgesetzt 2026-12-14; Schritt 4 (Betrieb/Docker) offen. -->
 - Zweck: Erfassung eigener Dienstreisen (Angestellter) als Werbungskosten, Anlage N. Ergebnis pro Steuerjahr:
   „Eingabehilfe WISO“ (Werte in WISO-Feldreihenfolge, manuelle Übertragung – kein Import) + PDF mit Aufstellung und Belegen.
 - Nutzer: nur der Auftraggeber, eigenes Konto (Passwort-Hash, Sperre nach Fehlversuchen).
@@ -96,7 +96,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
   Steuerregeln mit Quelle und Status in `docs/steuerregeln.md`; App rechnet nur nach dort gelisteten Regeln, je Regel ein Test.
 - Sprache der Namen im Code: Deutsch für Fachbegriffe (Reise, Beleg, Verpflegungspauschale), technische Begriffe Englisch.
 - Prüfbefehle (lokal = CI): `uv run ruff format --check . && uv run ruff check . && uv run mypy && uv run pytest`
-  CI startet zusätzlich den echten Server und prüft `/gesundheit` und die Startseite.
+  CI startet zusätzlich den echten Server und prüft `/reisekosten/gesundheit` und die Anmeldeseite.
+  Oberflächen zusätzlich im echten Browser prüfen (Testclient und uvicorn verhalten sich nicht immer gleich).
 - Wie wird ausgeliefert / Server: Hostinger-VPS, Ubuntu 24.04, srv1454264.hstgr.cloud – dort läuft bereits eine
   andere App: Streamlit „rbl_auswertung“ (systemd, /opt/rbl_auswertung, Port 8501).
   Reverse-Proxy: Traefik (Docker, /docker/traefik, network_mode host, nur Docker-Provider mit

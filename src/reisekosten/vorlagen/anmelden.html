@@ -1,0 +1,10 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>{{ titel }}</h1>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+<form method="post" action="{{ ziel }}">
+  <p><label>Name<br><input name="name" autocomplete="username" required></label></p>
+  <p><label>Passwort<br><input name="passwort" type="password" autocomplete="current-password" required></label></p>
+  <p><button type="submit">Anmelden</button></p>
+</form>
+{% endblock %}

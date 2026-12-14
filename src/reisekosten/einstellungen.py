@@ -22,6 +22,7 @@ class Einstellungen:
     datenverzeichnis: Path
     pfad_praefix: str
     log_level: str
+    cookie_secure: bool = True
 
 
 def _normalisiere_praefix(wert: str) -> str:
@@ -43,4 +44,6 @@ def lade_einstellungen(umgebung: Mapping[str, str] | None = None) -> Einstellung
         datenverzeichnis=Path(env.get("REISEKOSTEN_DATENVERZEICHNIS", "daten")),
         pfad_praefix=_normalisiere_praefix(env.get("REISEKOSTEN_PFAD_PRAEFIX", STANDARD_PFAD_PRAEFIX)),
         log_level=log_level,
+        # Nur für lokales Ausprobieren ohne HTTPS auf 0 setzen; im Betrieb immer 1.
+        cookie_secure=env.get("REISEKOSTEN_COOKIE_SECURE", "1").strip() != "0",
     )
