@@ -9,7 +9,7 @@ PROTOKOLLE="${REISEKOSTEN_PROTOKOLLE:-/var/log/reisekosten}"
 URL="${REISEKOSTEN_URL:-https://srv1454264.hstgr.cloud/reisekosten}"
 BRANCH="${REISEKOSTEN_BRANCH:-claude/bold-galileo-o7494y}"
 CONTAINER="reisekosten"
-APP_UID=10001
+APP_UID="${REISEKOSTEN_APP_UID:-10001}"
 SICHERUNGEN_BEHALTEN="${REISEKOSTEN_SICHERUNGEN_BEHALTEN:-30}"
 COMPOSE=(docker compose -f "$PROGRAMM/deploy/docker-compose.yml")
 

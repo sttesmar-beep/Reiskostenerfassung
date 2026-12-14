@@ -3,7 +3,9 @@
 # Gesundheitsprüfung, aufräumen. Der laufende Betrieb wird nicht angefasst.
 source "$(dirname "$(readlink -f "$0")")/gemeinsam.sh"
 exec > >(tee -a "$PROTOKOLLE/probe.log") 2>&1
-archiv="${1:-$(ls -1t "$SICHERUNGEN"/*.tar.gz 2>/dev/null | head -1)}"
+neueste="$(find "$SICHERUNGEN" -maxdepth 1 -name '*.tar.gz' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -rn | head -1 | cut -d' ' -f2- || true)"
+archiv="${1:-$neueste}"
 [[ -n "$archiv" && -f "$archiv" ]] || { benachrichtige "Probe: keine Sicherung gefunden"; exit 1; }
 version="${REISEKOSTEN_VERSION:-$(laufende_version)}"
 arbeit="$(mktemp -d)"

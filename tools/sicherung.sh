@@ -18,6 +18,8 @@ fehler() {
     exit 1
 }
 
+trap 'fehler "unerwarteter Abbruch in Zeile $LINENO"' ERR
+
 chown "$APP_UID" "$arbeit"
 docker run --rm --network none --user "$APP_UID" --read-only --tmpfs /tmp \
     -e REISEKOSTEN_DATENVERZEICHNIS=/daten -v "$DATEN:/daten" -v "$arbeit:/arbeit" \
@@ -31,7 +33,10 @@ tar -C "$arbeit" -czf "$datei.teil" daten && mv "$datei.teil" "$datei" || fehler
 chmod 600 "$datei"
 
 # Aufräumen: nur tägliche Sicherungen rotieren; Sicherungen vor Updates 90 Tage behalten.
-ls -1t "$SICHERUNGEN"/taeglich_*.tar.gz 2>/dev/null | tail -n +"$((SICHERUNGEN_BEHALTEN + 1))" | xargs -r rm -f
+# (find statt ls: findet ls nichts, bräche das Skript wegen "pipefail" ohne Meldung ab)
+mapfile -t alte < <(find "$SICHERUNGEN" -maxdepth 1 -name 'taeglich_*.tar.gz' -printf '%T@ %p\n' \
+    | sort -rn | tail -n +"$((SICHERUNGEN_BEHALTEN + 1))" | cut -d' ' -f2-)
+if ((${#alte[@]})); then rm -f -- "${alte[@]}"; fi
 find "$SICHERUNGEN" -maxdepth 1 -name 'vor-update_*.tar.gz' -mtime +90 -delete
 
 # Zweiter Ort (Kanal folgt): optionales Hook-Skript bekommt den Pfad der Sicherung.
