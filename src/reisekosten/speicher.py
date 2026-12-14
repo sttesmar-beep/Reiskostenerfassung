@@ -286,3 +286,33 @@ def entwurf_zuordnen(db: sqlite3.Connection, entwurf: Beleg, aufenthalt_id: int)
     beleg_id = lege_beleg_an(db, replace(entwurf, id=0, aufenthalt_id=aufenthalt_id))
     loesche_entwurf(db, entwurf.id)
     return beleg_id
+
+
+# --- Drive-Ordner -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class DriveEintrag:
+    id: str
+    name: str
+    status: str  # "uebernommen" oder "ignoriert"
+    geaendert: str
+
+
+def liste_drive(db: sqlite3.Connection) -> dict[str, DriveEintrag]:
+    return {
+        z["id"]: DriveEintrag(z["id"], z["name"], z["status"], z["geaendert"])
+        for z in db.execute("SELECT * FROM drive_datei ORDER BY geaendert DESC, id")
+    }
+
+
+def merke_drive(db: sqlite3.Connection, e: DriveEintrag) -> None:
+    """Wirft sqlite3.IntegrityError, wenn die Datei schon gemerkt ist (doppeltes Übernehmen)."""
+    db.execute(
+        "INSERT INTO drive_datei (id, name, status, geaendert) VALUES (?, ?, ?, ?)",
+        (e.id, e.name, e.status, e.geaendert),
+    )
+
+
+def vergiss_drive(db: sqlite3.Connection, datei_id: str) -> bool:
+    return db.execute("DELETE FROM drive_datei WHERE id = ?", (datei_id,)).rowcount > 0

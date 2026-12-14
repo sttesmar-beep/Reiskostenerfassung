@@ -73,3 +73,5 @@ dl.wiso dt small { display: block; }
 }
 a.leise-link { background: #fff; color: var(--akzent); border: 1px solid var(--akzent); padding: 0.15rem 0.5rem; font-size: 0.9rem; }
 td select { min-width: 13rem; }
+table.drive td.name { overflow-wrap: anywhere; min-width: 8rem; }
+@media (max-width: 40rem) { table.drive th:nth-child(3), table.drive td:nth-child(3), table.drive th:nth-child(4), table.drive td:nth-child(4) { display: none; } }

@@ -8,6 +8,8 @@ services:
     env_file: /etc/reisekosten.env
     volumes:
       - /srv/reisekosten/daten:/daten
+      # Schlüssel des Google-Dienstkontos (nur lesen; nicht in der Sicherung, bei Verlust neu erzeugen)
+      - /srv/reisekosten/geheim:/geheim:ro
     read_only: true
     tmpfs:
       - /tmp

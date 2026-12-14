@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from reisekosten import belege, pwa, routen
+from reisekosten import belege, drive_routen, pwa, routen
 from reisekosten.app import innere_app
 from tests.hilfen import anmelden, client, erzeuge_app, mit_konto
 from tests.testdaten import GEMEINE_TEXTE
@@ -81,16 +81,17 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{beleg_id}", "1")
             .replace("{bahncard_id}", "1")
             .replace("{jahr}", "2026")
-            .replace("{entwurf_id}", "1"),
+            .replace("{entwurf_id}", "1")
+            .replace("{datei_id}", "datei_id-123456"),
         )
-        for r in routen.router.routes
+        for r in [*routen.router.routes, *drive_routen.router.routes]
         if isinstance(r, APIRoute)
         for methode in sorted(r.methods or ())
     ]
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 24  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 28  # neue Route? Hier bewusst erhöhen.
 
 
 @pytest.mark.parametrize(("methode", "pfad"), _fachrouten())

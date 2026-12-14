@@ -1,0 +1,52 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Rechnungen aus Google Drive</h1>
+{% if meldung %}<p class="hinweis" role="status">{{ meldung }}</p>{% endif %}
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+
+{% if not eingerichtet %}
+<p class="hinweis">Drive ist auf diesem Server nicht eingerichtet. Nötig sind die Schlüsseldatei eines Google-Dienstkontos
+  (<code>REISEKOSTEN_DRIVE_SCHLUESSEL</code>) und die ID des freigegebenen Ordners (<code>REISEKOSTEN_DRIVE_ORDNER</code>) –
+  siehe <code>docs/betrieb.md</code>.</p>
+{% elif not fehler %}
+<p class="gedaempft">Gelesen wird nur der Ordner, der mit {{ konto }} geteilt ist. In Drive wird nichts verändert.
+  Übernommene Dateien erscheinen in der Übersicht als Entwurf; dort werden sie ausgelesen und einer Woche zugeordnet.</p>
+
+<h2>Neu im Ordner ({{ neu | length }})</h2>
+{% if neu %}
+<form method="post" action="{{ basis }}/drive/uebernehmen" id="drive-auswahl"></form>
+<div class="tabelle">
+<table class="drive">
+  <thead><tr><th>Übernehmen</th><th>Datei</th><th>Geändert</th><th class="zahl">Größe</th><th></th></tr></thead>
+  <tbody>
+  {%- for d in neu %}
+  <tr>
+    <td><input type="checkbox" name="datei" value="{{ d.id }}" form="drive-auswahl" checked aria-label="{{ d.name }} übernehmen"></td>
+    <td class="name">{{ d.name }}</td>
+    <td>{{ d.geaendert[:10] }}</td>
+    <td class="zahl">{{ (d.groesse / 1024) | round | int }} KB</td>
+    <td><form method="post" action="{{ basis }}/drive/{{ d.id }}/ignorieren"><input type="hidden" name="name" value="{{ d.name }}"><button type="submit" class="leise">Ignorieren</button></form></td>
+  </tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+<button type="submit" form="drive-auswahl">Ausgewählte übernehmen</button>
+<small class="gedaempft">Höchstens 20 auf einmal.</small>
+{% else %}
+<p class="gedaempft">Keine neuen Rechnungen im Ordner.</p>
+{% endif %}
+
+{% for titel, liste in [("Ignoriert", ignoriert), ("Bereits übernommen", uebernommen)] if liste %}
+<details>
+  <summary>{{ titel }} ({{ liste | length }})</summary>
+  <ul>
+  {%- for e in liste %}
+    <li>{{ e.name }} <small>({{ e.geaendert[:10] }})</small>
+      <form method="post" action="{{ basis }}/drive/{{ e.id }}/wieder" class="inline"><button type="submit" class="leise">Wieder anbieten</button></form></li>
+  {%- endfor %}
+  </ul>
+</details>
+{% endfor %}
+{% endif %}
+{% endblock %}

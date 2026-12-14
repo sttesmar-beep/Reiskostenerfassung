@@ -98,6 +98,15 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
         hochgeladen TEXT NOT NULL
     );
     """,
+    # 4: Dateien aus dem Drive-Ordner, die schon übernommen oder bewusst ignoriert sind (kein Doppelimport).
+    """
+    CREATE TABLE drive_datei (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('uebernommen', 'ignoriert')),
+        geaendert TEXT NOT NULL
+    );
+    """,
 )
 
 

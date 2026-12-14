@@ -10,6 +10,7 @@ Alle Befehle als **root** auf dem Server (`ssh root@srv1454264.hstgr.cloud`), in
 | Container / Benutzer | `reisekosten`, läuft als UID 10001, schreibgeschützt, ohne offenen Port, hinter Traefik |
 | Daten (Datenbank, Belege) | `/srv/reisekosten/daten` (UID 10001, chmod 700) |
 | Einstellungen | `/etc/reisekosten.env` (chmod 600, Vorlage: `.env.beispiel`) – enthält keine Passwörter |
+| Google-Drive-Schlüssel | `/srv/reisekosten/geheim/drive.json` (UID 10001, chmod 400; nicht in der Sicherung) |
 | Sicherungen | lokal: `/srv/reisekosten/sicherungen` · zweiter Ort: **noch offen** |
 | Protokolle | `/var/log/reisekosten/update.log`, `sicherung.log`, `probe.log` |
 | Zeitplan | `/etc/cron.d/reisekosten` (Sicherung täglich 03:17, Probe am 1. des Monats 04:47) |
@@ -51,6 +52,30 @@ git -C /opt/reisekosten remote set-url origin git@github.com:sttesmar-beep/Reisk
 ```bash
 git -C /opt/reisekosten config core.sshCommand "ssh -i /root/.ssh/reisekosten_deploy -o IdentitiesOnly=yes"
 ```
+
+## Google Drive einrichten (Rechnungen aus dem Ordner „Berufliche Kosten“)
+Voraussetzung: Dienstkonto in der Google Cloud Console mit aktivierter „Google Drive API“; der Ordner ist in Drive
+mit der Adresse des Dienstkontos als **Betrachter** geteilt. Die App liest nur diesen Ordner und ändert nichts.
+
+1. Schlüsseldatei (JSON) **vom eigenen PC** auf den Server kopieren – nie per Chat oder E-Mail:
+   ```bash
+   scp ~/Downloads/<schluessel>.json root@srv1454264.hstgr.cloud:/root/drive.json
+   ```
+2. Auf dem Server ablegen (nur der Dienst darf lesen) und Kopie löschen:
+   ```bash
+   install -d -o 10001 -g 10001 -m 500 /srv/reisekosten/geheim && install -o 10001 -g 10001 -m 400 /root/drive.json /srv/reisekosten/geheim/drive.json && shred -u /root/drive.json
+   ```
+3. Einstellungen ergänzen (Ordner-ID aus der Drive-Adresse `…/folders/<ID>`):
+   ```bash
+   printf '%s\n' 'REISEKOSTEN_DRIVE_SCHLUESSEL=/geheim/drive.json' 'REISEKOSTEN_DRIVE_ORDNER=<ID>' >> /etc/reisekosten.env
+   ```
+4. Update ausführen (`/opt/reisekosten/tools/update.sh --erzwingen`), dann im Browser „Drive“ öffnen.
+
+**Schlüssel tauschen** (z. B. wenn er in falsche Hände geraten sein könnte): in der Cloud Console beim Dienstkonto
+unter „Schlüssel“ einen neuen JSON-Schlüssel erstellen, Schritte 1–2 wiederholen (`install` überschreibt), dann
+`docker restart reisekosten` und den alten Schlüssel in der Console löschen.
+Fehlermeldung „Anmeldung bei Google abgelehnt“ = Schlüssel gelöscht/gesperrt; „nicht gefunden … geteilt?“ =
+Ordnerfreigabe fehlt.
 
 ## Zustand prüfen
 ```bash

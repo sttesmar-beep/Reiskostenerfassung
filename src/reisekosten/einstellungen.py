@@ -23,6 +23,8 @@ class Einstellungen:
     pfad_praefix: str
     log_level: str
     cookie_secure: bool = True
+    drive_schluessel: Path | None = None  # Schlüsseldatei des Dienstkontos (außerhalb des Repositorys)
+    drive_ordner: str = ""  # ID des freigegebenen Drive-Ordners
 
 
 def _normalisiere_praefix(wert: str) -> str:
@@ -46,4 +48,6 @@ def lade_einstellungen(umgebung: Mapping[str, str] | None = None) -> Einstellung
         log_level=log_level,
         # Nur für lokales Ausprobieren ohne HTTPS auf 0 setzen; im Betrieb immer 1.
         cookie_secure=env.get("REISEKOSTEN_COOKIE_SECURE", "1").strip() != "0",
+        drive_schluessel=Path(s) if (s := env.get("REISEKOSTEN_DRIVE_SCHLUESSEL", "").strip()) else None,
+        drive_ordner=env.get("REISEKOSTEN_DRIVE_ORDNER", "").strip(),
     )

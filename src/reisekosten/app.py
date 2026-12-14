@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from reisekosten import __doc__ as beschreibung
-from reisekosten import pwa, routen
+from reisekosten import drive_routen, pwa, routen
 from reisekosten.anmeldung import (
     SITZUNGSDAUER,
     AnmeldeFehler,
@@ -132,6 +132,7 @@ def _erstelle_innere_app(einstellungen: Einstellungen) -> FastAPI:
     app.state.einstellungen = einstellungen
     app.state.uhr = jetzt_utc
     app.include_router(routen.router)
+    app.include_router(drive_routen.router)
     app.include_router(pwa.router)
     app.mount("/statisch", StaticFiles(packages=[("reisekosten", "statisch")]), name="statisch")
     app.add_exception_handler(NichtAngemeldet, _zur_anmeldung)
