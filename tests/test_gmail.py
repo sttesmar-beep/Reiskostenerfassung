@@ -9,6 +9,8 @@ import base64
 import hashlib
 import json
 import re
+import threading
+import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -852,3 +854,52 @@ def test_nur_buchungen_ohne_werbung_und_bewertungen() -> None:
     assert "Hotel" in q  # Bezug zur Unterkunft nötig
     assert "-category:promotions" not in gmail.suchausdruck(gmail.STANDARD_SUCHE, None, None, "alle")
     assert gmail.suchausdruck("x" * gmail.MAX_SUCHE, None, None, "buchung")  # lange Grundsuche geht
+
+
+# --- Geschwindigkeit -------------------------------------------------------------------------------
+
+
+@dataclass
+class GleichzeitigZaehlendesGmail(NachgebautesGmail):
+    """Wie Google, aber jede Nachricht braucht etwas Zeit; zählt, wie viele Abrufe gleichzeitig laufen."""
+
+    laufend: int = 0
+    hoechstens: int = 0
+    sperre: threading.Lock = field(default_factory=threading.Lock)
+
+    def __call__(self, anfrage: urllib.request.Request, max_bytes: int) -> tuple[int, bytes]:
+        einzeln = "/messages/" in anfrage.full_url
+        if einzeln:
+            with self.sperre:
+                self.laufend += 1
+                self.hoechstens = max(self.hoechstens, self.laufend)
+            time.sleep(0.05)
+        try:
+            return super().__call__(anfrage, max_bytes)
+        finally:
+            if einzeln:
+                with self.sperre:
+                    self.laufend -= 1
+
+
+def test_suche_laedt_nachrichten_gleichzeitig() -> None:
+    google = GleichzeitigZaehlendesGmail()
+    basis = google.nachrichten["0000eeee3333ffff"]
+    for i in range(20):
+        kennung = f"1111{i:04d}aaaa{i:04d}"
+        google.nachrichten[kennung] = json.loads(json.dumps(basis)) | {"id": kennung}
+    nachrichten = _gmail(google).suche("x")
+    assert [n.id for n in nachrichten] == list(google.nachrichten)  # Reihenfolge wie bei Google
+    assert 1 < google.hoechstens <= gmail.GLEICHZEITIG
+
+
+def test_lade_anzeige(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    _google(c).weitere_seite = "98765432109876543210"
+    seite = c.get("/gmail").text
+    assert 'class="gmail-filter" data-laedt' in seite  # Suchen
+    assert re.search(r"<a [^>]*data-laedt[^>]*>Ältere laden", seite)
+    assert 'action="/reisekosten/gmail/0000eeee3333ffff/buchung" class="inline" data-laedt' in seite
+    assert re.search(r'<a [^>]*href="/reisekosten/gmail"[^>]*data-laedt', c.get("/eingang").text)
+    js = c.get("/statisch/app.js").text
+    assert "data-laedt" in js and "pageshow" in js  # beim Zurückblättern wieder normal

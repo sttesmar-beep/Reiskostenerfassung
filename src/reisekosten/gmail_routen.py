@@ -222,11 +222,8 @@ def _vorschau(q: Gmail, n: Nachricht, wochen: list[Aufenthalt]) -> Vorschau | No
 
 
 def _vorschauen(q: Gmail, nachrichten: list[Nachricht], wochen: list[Aufenthalt]) -> dict[str, Vorschau]:
-    ergebnis = {}
-    for n in nachrichten:
-        if (v := _vorschau(q, n, wochen)) is not None:
-            ergebnis[n.id] = v
-    return ergebnis
+    vorschauen = gmail.parallel(lambda n: _vorschau(q, n, wochen), nachrichten)
+    return {n.id: v for n, v in zip(nachrichten, vorschauen, strict=True) if v is not None}
 
 
 def _als_entwurf(

@@ -57,6 +57,8 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    und Stornofrist, dazu einen Hinweis, wenn die Woche schon erfasst ist. „« Zurück zu Gmail“ führt mit denselben
    Filtern zurück; „verwerfen“ macht die Mail wieder neu. „Zurücksetzen“ bei einer übernommenen Mail löscht einen
    noch offenen Entwurf; ein Beleg, der schon in einer Woche steckt, bleibt dort (selbst löschen).
+   Die Mails einer Seite werden parallel abgerufen (bis zu 8 gleichzeitig); solange die App auf Google wartet,
+   zeigt sie „Lädt …“.
    **Buchung oder Rechnung**: Eine Buchung legt die Woche als „gebucht“ an (vorläufig, mit Stornofrist) – sie
    steht in Planung und Kosten, zählt aber noch nicht zur Steuer. Kommt die Hotelrechnung, wählt man bei ihr
    „Buchung durch Rechnung ersetzen“: die vorläufigen Beträge werden ersetzt, die Woche ist „abgerechnet“.

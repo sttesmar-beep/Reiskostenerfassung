@@ -21,7 +21,7 @@
   <strong>Als Buchung übernehmen</strong> legt den Mailtext als PDF ab (ohne Links und PIN) und öffnet die Woche vorausgefüllt – danach steht sie in der Planung.
   <strong>Als Rechnung übernehmen</strong> nimmt den Anhang.</p>
 
-<form method="get" action="{{ basis }}/gmail" class="gmail-filter">
+<form method="get" action="{{ basis }}/gmail" class="gmail-filter" data-laedt>
   <label>Von <input type="date" name="von" value="{{ filter.von.isoformat() if filter.von else '' }}"></label>
   <label>Bis <input type="date" name="bis" value="{{ filter.bis.isoformat() if filter.bis else '' }}"></label>
   <label>Zeigen <select name="art">
@@ -58,11 +58,11 @@
     {%- endif %}
     <div class="zeile">
       {% if als_buchung %}{{ uebernommen(n.id ~ ":mail", "als Buchung übernommen", als_buchung) }}
-      {% else %}<form method="post" action="{{ basis }}/gmail/{{ n.id }}/buchung" class="inline"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit">Als Buchung übernehmen</button></form>{% endif %}
+      {% else %}<form method="post" action="{{ basis }}/gmail/{{ n.id }}/buchung" class="inline" data-laedt><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit">Als Buchung übernehmen</button></form>{% endif %}
       {%- for a in n.anhaenge %}
       {%- if gemerkt.get(a.id) %}{{ uebernommen(a.id, a.name ~ " übernommen", gemerkt[a.id]) }}
       {%- else %}
-      <form method="post" action="{{ basis }}/gmail/{{ a.id }}/rechnung" class="inline"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise" aria-label="{{ a.name }} als Rechnung übernehmen">Als Rechnung übernehmen: <span class="name">{{ a.name }}</span> <small>({{ (a.groesse / 1024) | round | int }} KB)</small></button></form>
+      <form method="post" action="{{ basis }}/gmail/{{ a.id }}/rechnung" class="inline" data-laedt><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise" aria-label="{{ a.name }} als Rechnung übernehmen">Als Rechnung übernehmen: <span class="name">{{ a.name }}</span> <small>({{ (a.groesse / 1024) | round | int }} KB)</small></button></form>
       {%- endif %}
       {%- endfor %}
       <form method="post" action="{{ basis }}/gmail/{{ n.id }}/ignorieren" class="inline"><input type="hidden" name="name" value="{{ n.betreff }}"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise">Ausblenden</button></form>
@@ -77,8 +77,8 @@
 {% endif %}
 {% if weiter_url or neueste_url %}
 <p class="blaettern">
-  {%- if neueste_url %}<a href="{{ neueste_url }}" class="knopf leise">« Neueste anzeigen</a>{% endif %}
-  {%- if weiter_url %} <a href="{{ weiter_url }}" class="knopf">Ältere laden »</a>{% endif %}
+  {%- if neueste_url %}<a href="{{ neueste_url }}" class="knopf leise" data-laedt>« Neueste anzeigen</a>{% endif %}
+  {%- if weiter_url %} <a href="{{ weiter_url }}" class="knopf" data-laedt>Ältere laden »</a>{% endif %}
 </p>
 {% endif %}
 

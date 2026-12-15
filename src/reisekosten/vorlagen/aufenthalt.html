@@ -3,7 +3,7 @@
 {% set ziel = basis ~ ("/aufenthalte/" ~ aufenthalt.id if aufenthalt else "/aufenthalte") %}
 {#- Buchungsbestätigung (vorläufig) oder Rechnung: bestimmt den Wortlaut beim Entwurf #}
 {% set quelle = "Buchungsbestätigung" if buchung else "Rechnung" %}
-{% if gmail_zurueck %}<p class="kein-druck"><a href="{{ gmail_zurueck }}">« Zurück zu Gmail</a> <small class="gedaempft">(die Mail bleibt übernommen; „verwerfen“ unten macht sie wieder neu)</small></p>{% endif %}
+{% if gmail_zurueck %}<p class="kein-druck"><a href="{{ gmail_zurueck }}" data-laedt>« Zurück zu Gmail</a> <small class="gedaempft">(die Mail bleibt übernommen; „verwerfen“ unten macht sie wieder neu)</small></p>{% endif %}
 <h1>{% if aufenthalt %}{{ aufenthalt.anreise | wochentag }} {{ aufenthalt.anreise | datum }} – {{ aufenthalt.abreise | wochentag }} {{ aufenthalt.abreise | datum }}{% else %}Neue Woche am Arbeitsort{% endif %}</h1>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 {% if hinweise %}<div class="hinweis"><ul>{% for h in hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}

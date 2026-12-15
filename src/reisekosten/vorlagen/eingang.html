@@ -55,9 +55,9 @@
 
 <h2>Holen</h2>
 <ul class="quellen">
-  <li><a class="knopf" href="{{ basis }}/gmail">Gmail</a>
+  <li><a class="knopf" href="{{ basis }}/gmail" data-laedt>Gmail</a>
     <span class="gedaempft">{% if gmail.verbunden %}Buchungsbestätigungen und Rechnungen aus dem Postfach{% else %}noch nicht verbunden (<a href="{{ basis }}/system#gmail">System</a>){% endif %}</span></li>
-  <li><a class="knopf" href="{{ basis }}/drive">Drive</a>
+  <li><a class="knopf" href="{{ basis }}/drive" data-laedt>Drive</a>
     <span class="gedaempft">{% if drive.schluessel and drive.ordner %}Rechnungen aus dem freigegebenen Ordner{% else %}noch nicht eingerichtet (<a href="{{ basis }}/system#drive">System</a>){% endif %}</span></li>
   <li><a class="knopf" href="{{ basis }}/aufenthalte/neu">Hochladen</a>
     <span class="gedaempft">Rechnung oder Buchung als PDF oder Foto</span></li>

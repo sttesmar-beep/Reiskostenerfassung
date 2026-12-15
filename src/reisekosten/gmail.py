@@ -24,7 +24,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -47,6 +48,7 @@ STANDARD_SUCHE = (
 MAX_MAILTEXT = 2 * 1024 * 1024
 MAX_SUCHE = 300  # Zeichen
 MAX_NACHRICHTEN = 25  # je Suche (jede Nachricht ist eine Anfrage)
+GLEICHZEITIG = 8  # Abrufe bei Google gleichzeitig (weit unter Googles Grenze je Nutzer und Sekunde)
 MAX_CLIENT = 16 * 1024  # Client-Datei beim Hochladen
 MAX_ANTWORT = 10 * 1024 * 1024
 ZEITLIMIT = 30
@@ -56,6 +58,16 @@ _ANHANG_ID = re.compile(r"([0-9a-f]{8,32}):([0-9]{1,4}(?:\.[0-9]{1,4}){0,5})")
 _SEITE = re.compile(r"[0-9A-Za-z_-]{1,200}")  # nextPageToken von Gmail
 _STEUERZEICHEN = re.compile(r"[\x00-\x1f\x7f]")
 _ENDUNGEN = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic")
+
+
+def parallel[T, E](arbeit: Callable[[E], T], eingaben: Iterable[E]) -> list[T]:
+    """Ergebnisse in der Reihenfolge der Eingaben; bis zu GLEICHZEITIG Abrufe gleichzeitig (Netz-Wartezeit).
+    Ein Fehler wird wie beim einzelnen Abruf weitergereicht."""
+    liste = list(eingaben)
+    if len(liste) <= 1:
+        return [arbeit(e) for e in liste]
+    with ThreadPoolExecutor(max_workers=min(GLEICHZEITIG, len(liste)), thread_name_prefix="gmail") as pool:
+        return list(pool.map(arbeit, liste))
 
 
 class GmailFehler(Exception):
@@ -523,7 +535,8 @@ class Gmail:
             if isinstance(m, dict) and _NACHRICHT_ID.fullmatch(str(m.get("id", "")))
         ]
         weiter = str(antwort.get("nextPageToken", "") or "")
-        return [self._nachricht(i)[0] for i in ids], weiter if _SEITE.fullmatch(weiter) else ""
+        nachrichten = [n for n, _ in parallel(self._nachricht, ids)]
+        return nachrichten, weiter if _SEITE.fullmatch(weiter) else ""
 
     def nachricht(self, nachricht_id: str) -> Nachricht:
         if not _NACHRICHT_ID.fullmatch(nachricht_id):

@@ -4,11 +4,27 @@ document.addEventListener("click", (e) => {
   const ziel = e.target instanceof Element ? e.target.closest("[data-drucken]") : null;
   if (ziel) { e.preventDefault(); window.print(); }
 });
+// „Lädt …“: Seiten, die auf Google warten (Gmail, Drive), zeigen sofort, dass etwas passiert.
+const zeigeLaden = (knopf) => {
+  document.body.classList.add("laedt");
+  if (knopf instanceof HTMLElement) { knopf.classList.add("laedt-knopf"); knopf.setAttribute("aria-busy", "true"); }
+};
 document.addEventListener("submit", (e) => {
   const form = e.target;
   if (form instanceof HTMLFormElement && form.dataset.rueckfrage && !window.confirm(form.dataset.rueckfrage)) {
     e.preventDefault();
+    return;
   }
+  if (form instanceof HTMLFormElement && form.hasAttribute("data-laedt")) zeigeLaden(e.submitter);
+});
+document.addEventListener("click", (e) => {
+  const link = e.target instanceof Element ? e.target.closest("a[data-laedt]") : null;
+  if (link && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) zeigeLaden(link);
+});
+// Zurückblättern zeigt die Seite aus dem Zwischenspeicher: Anzeige wieder entfernen.
+window.addEventListener("pageshow", () => {
+  document.body.classList.remove("laedt");
+  document.querySelectorAll(".laedt-knopf").forEach((k) => { k.classList.remove("laedt-knopf"); k.removeAttribute("aria-busy"); });
 });
 if ("serviceWorker" in navigator && document.body.dataset.sw) {
   navigator.serviceWorker.register(document.body.dataset.sw, { scope: document.body.dataset.scope });
