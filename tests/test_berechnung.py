@@ -213,10 +213,25 @@ def test_ungueltige_eingaben(falsch: dict[str, object]) -> None:
         berechne([Aufenthalt(**(basis | falsch))], G)  # type: ignore[arg-type]
 
 
-def test_jahreswechsel_ohne_saetze_fuer_2027() -> None:
-    e = berechne([aufenthalt("2026-12-29T08:00", "2027-01-02T18:00")], G)
+def test_jahreswechsel_ohne_saetze_fuer_2028() -> None:
+    e = berechne([aufenthalt("2027-12-28T08:00", "2028-01-02T18:00")], G)
     assert e.posten == []
-    assert any("2027" in h for h in e.hinweise[1])
+    assert any("2028" in h for h in e.hinweise[1])
+
+
+def test_saetze_2027_unveraendert() -> None:  # VP-01..03, DHF-02, DHF-04, AW-01, DR-01 (Stand 12/2026)
+    from dataclasses import replace
+
+    from reisekosten.steuersaetze import saetze
+
+    assert saetze(2027) == replace(saetze(2026), jahr=2027)
+
+
+def test_woche_2027_wird_berechnet() -> None:  # DHF-02/DHF-04/AW-01 mit Sätzen 2027
+    e = berechne([aufenthalt("2027-03-09T07:00", "2027-03-11T18:00")], G)
+    assert e.posten
+    assert not any("Steuersätze" in h for h in e.hinweise.get(1, []))
+    assert sum(p.betrag for p in e.posten if p.art == Postenart.FAMILIENHEIMFAHRT) == D("148.20")
 
 
 def test_bahncard_variante() -> None:  # BC-01/BC-02/DHF-05

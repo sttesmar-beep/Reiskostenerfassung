@@ -5,13 +5,20 @@ genannt wird. Beträge stehen zusätzlich je Steuerjahr in der Satz-Tabelle der 
 
 Status: ✅ bestätigt (Quelle gefunden) · ⚠️ zu prüfen (mit Steuerberater/Lohnsteuerhilfeverein bestätigen)
 
-Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14, Steuerjahr 2026, nur Inland.
+Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14 (Steuerjahr 2026), 2026-12-15 (Steuerjahr 2027), nur Inland.
 
 ## Ausgangslage (Auftraggeber)
 - Arbeitnehmer, Werbungskosten (Anlage N). Erste Tätigkeitsstätte: Büro am Arbeitgebersitz.
 - Eigene Mietwohnung am Wohnort → **doppelte Haushaltsführung** seit Beschäftigungsbeginn 15.09.2026.
 - BahnCard 100 vom Arbeitgeber gestellt und als steuerpflichtiger Fahrtkostenzuschuss voll versteuert (10/2026).
 - Derzeit keine Dienstreisen; Regeln dafür sind trotzdem vorgesehen.
+
+## Steuerjahr 2027
+Alle Beträge der Tabellen unten gelten **unverändert auch 2027** (VP-01 bis VP-03: 14 € / 28 € / 5,60 € / 11,20 €;
+DHF-02: 1.000 €; DHF-04 und AW-01: 0,38 € ab km 1, unbefristet seit dem Steueränderungsgesetz 2025; DR-01: 0,30 €).
+Status ✅ nach Ratgeber-Quellen mit Stand 11/12-2026 [16]–[19]; ein BMF-Schreiben für 2027 lag bei der Recherche
+nicht vor. Offen: Einkommensteuerreformgesetz 2027 (Entwurf ohne Anhebung der Pauschalen laut [16]) – bei
+Erscheinen des BMF-Schreibens erneut prüfen (docs/betrieb.md, „Jährlich: Steuersätze prüfen“).
 
 ## Doppelte Haushaltsführung (DHF)
 | ID | Regel | Wert 2026 | Status | Quelle |
@@ -80,3 +87,7 @@ Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14, Steuerjahr 202
 13. [Betriebs-Berater: BahnCard 100 als vorweggenommene Werbungskosten](https://betriebs-berater.ruw.de/steuerrecht/urteile/Aufwendungen-fuer-Bahncard-100-als-vorweggenommene-Werbungskosten-17868)
 14. [Petitionsausschuss 2025: Wegstreckenentschädigung](https://epetitionen.bundestag.de/petitionen/_2025/_12/_04/Petition_191546.abschlussbegruendungpdf.pdf)
 15. [Finanzamt BW: Belegvorhaltepflicht](https://finanzamt-bw.fv-bwl.de/,Lde/Startseite/Service/Welche+Belege+fuer+Werbungskosten_+Sonderausgaben+und+Aussergewoehnliche+Belastungen+muss+ich+bei+Abgabe+der+Einkommensteuererklaerung+vorlegen_)
+16. [steigum: Verpflegungsmehraufwand 2027 im Inland](https://www.steigum.de/ratgeber/verpflegungsmehraufwand-inland-2027)
+17. [mein-nettogehalt: Pendlerpauschale 2027](https://mein-nettogehalt.de/pendlerpauschale-2027/)
+18. [rechner-portal: Doppelte Haushaltsführung (Unterkunftsgrenze 2027)](https://rechner-portal.de/finanzen/steuern/doppelte-haushaltsfuehrung-rechner)
+19. [mileagepilot: Dienstreise-Kilometersatz 2026/2027](https://mileagepilot.com/de/dienstreise-kilometerpauschale)

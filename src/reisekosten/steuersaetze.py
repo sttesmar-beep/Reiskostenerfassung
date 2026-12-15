@@ -29,6 +29,17 @@ SAETZE: dict[int, Steuersaetze] = {
         unterkunft_max_monat=Decimal("1000.00"),
         pkw_km_dienstreise=Decimal("0.30"),
     ),
+    # 2027: alle Sätze unverändert (Recherche 2026-12-15, docs/steuerregeln.md)
+    2027: Steuersaetze(
+        jahr=2027,
+        verpflegung_8h=Decimal("14.00"),
+        verpflegung_24h=Decimal("28.00"),
+        kuerzung_fruehstueck=Decimal("5.60"),
+        kuerzung_mittag_abend=Decimal("11.20"),
+        entfernungspauschale_km=Decimal("0.38"),
+        unterkunft_max_monat=Decimal("1000.00"),
+        pkw_km_dienstreise=Decimal("0.30"),
+    ),
 }
 
 
