@@ -7,11 +7,28 @@
 {% if not eingerichtet %}
 <p class="hinweis">Gmail ist noch nicht verbunden – unter <a href="{{ basis }}/system#gmail">System → Gmail</a> einrichten.</p>
 {% elif not fehler %}
-<p class="gedaempft">Postfach {{ konto }} (nur lesen). Suche: <code>{{ suche }}</code> – ändern unter <a href="{{ basis }}/system#gmail">System</a>.
+<p class="gedaempft">Postfach {{ konto }} (nur lesen).
   <strong>Als Buchung übernehmen</strong> legt den Mailtext als PDF ab (ohne Links und PIN) und öffnet die Woche vorausgefüllt – danach steht sie in der Planung.
   <strong>Als Rechnung übernehmen</strong> nimmt den Anhang.</p>
 
-<h2>Nachrichten ({{ nachrichten | length }})</h2>
+<form method="get" action="{{ basis }}/gmail" class="gmail-filter">
+  <label>Von <input type="date" name="von" value="{{ filter.von.isoformat() if filter.von else '' }}"></label>
+  <label>Bis <input type="date" name="bis" value="{{ filter.bis.isoformat() if filter.bis else '' }}"></label>
+  <label>Zeigen <select name="art">
+    {%- for wert, text in arten.items() %}
+    <option value="{{ wert }}"{% if wert == filter.art %} selected{% endif %}>{{ text }}</option>
+    {%- endfor %}
+  </select></label>
+  <button type="submit">Suchen</button>
+  {% if filter.von or filter.bis or filter.art != "alle" or filter.weiter %}<a href="{{ basis }}/gmail">Filter zurücksetzen</a>{% endif %}
+</form>
+<details class="gedaempft"><summary><small>Suchausdruck</small></summary>
+  <p><small><code>{{ suche }}</code> – Grundsuche ändern unter <a href="{{ basis }}/system#gmail">System</a>.
+  Ohne Zeitraum gilt die Grundsuche (letzte 12 Monate); mit Zeitraum wird auch weiter zurück gesucht.</small></p>
+</details>
+
+<h2>Nachrichten ({{ nachrichten | length }}){% if filter.weiter %} – ältere Treffer{% endif %}</h2>
+{% if ausgelassen %}<p class="gedaempft"><small>{% if ausgelassen == 1 %}1 Treffer dieser Seite ist{% else %}{{ ausgelassen }} Treffer dieser Seite sind{% endif %} schon übernommen oder ausgeblendet.</small></p>{% endif %}
 {% if nachrichten %}
 <ul class="mails">
   {%- for n in nachrichten %}
@@ -30,13 +47,21 @@
       <form method="post" action="{{ basis }}/gmail/{{ a.id }}/rechnung" class="inline"><button type="submit" class="leise" aria-label="{{ a.name }} als Rechnung übernehmen">Als Rechnung übernehmen: <span class="name">{{ a.name }}</span> <small>({{ (a.groesse / 1024) | round | int }} KB)</small></button></form>
       {%- endif %}
       {%- endfor %}
-      <form method="post" action="{{ basis }}/gmail/{{ n.id }}/ignorieren" class="inline"><input type="hidden" name="name" value="{{ n.betreff }}"><button type="submit" class="leise">Ausblenden</button></form>
+      <form method="post" action="{{ basis }}/gmail/{{ n.id }}/ignorieren" class="inline"><input type="hidden" name="name" value="{{ n.betreff }}"><input type="hidden" name="ansicht" value="{{ filter.adresse(filter.weiter) }}"><button type="submit" class="leise">Ausblenden</button></form>
     </div>
   </li>
   {%- endfor %}
 </ul>
+{% elif weiter_url %}
+<p class="gedaempft">Auf dieser Seite nichts Neues – ältere Treffer gibt es noch.</p>
 {% else %}
 <p class="gedaempft">Keine passenden Nachrichten gefunden.</p>
+{% endif %}
+{% if weiter_url or neueste_url %}
+<p class="blaettern">
+  {%- if neueste_url %}<a href="{{ neueste_url }}" class="knopf leise">« Neueste anzeigen</a>{% endif %}
+  {%- if weiter_url %} <a href="{{ weiter_url }}" class="knopf">Ältere laden »</a>{% endif %}
+</p>
 {% endif %}
 
 {% if ignoriert %}
@@ -45,7 +70,7 @@
   <ul>
   {%- for e in ignoriert %}
     <li>{{ e.name }} <small>({{ e.geaendert[:10] }})</small>
-      <form method="post" action="{{ basis }}/gmail/{{ e.id }}/wieder" class="inline"><button type="submit" class="leise">Wieder anzeigen</button></form></li>
+      <form method="post" action="{{ basis }}/gmail/{{ e.id }}/wieder" class="inline"><input type="hidden" name="ansicht" value="{{ filter.adresse(filter.weiter) }}"><button type="submit" class="leise">Wieder anzeigen</button></form></li>
   {%- endfor %}
   </ul>
 </details>

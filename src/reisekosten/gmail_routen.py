@@ -8,7 +8,9 @@ import io
 import logging
 import re
 import sqlite3
-from datetime import datetime
+import urllib.parse
+from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -46,6 +48,11 @@ def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
     werte.setdefault("ignoriert", [])
     werte.setdefault("konto", "")
     werte.setdefault("suche", "")
+    werte.setdefault("filter", Filter())
+    werte.setdefault("arten", _ARTEN)
+    werte.setdefault("weiter_url", "")
+    werte.setdefault("neueste_url", "")
+    werte.setdefault("ausgelassen", 0)
     html = rendere("gmail.html", titel="Gmail", basis=pfad(request, ""), aktiv="gmail.html", **werte)
     return HTMLResponse(html, status_code=status)
 
@@ -54,26 +61,107 @@ def _fehlerseite(request: Request, f: GmailFehler, **werte: Any) -> HTMLResponse
     return _seite(request, 502, fehler=str(f), neu_verbinden=isinstance(f, gmail.NeuVerbinden), **werte)
 
 
-def _zurueck(request: Request) -> Response:
-    return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+_ARTEN = {"alle": "Alle", "buchung": "Nur Buchungen", "rechnung": "Nur mit Anhang"}
+_SEITE = re.compile(r"[0-9A-Za-z_-]{1,200}")
+_DATUM = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class Filter:
+    """Filter der Gmail-Seite (aus der Adresse); gilt nur für die Anzeige, die gespeicherte Suche bleibt."""
+
+    von: date | None = None
+    bis: date | None = None
+    art: str = "alle"
+    weiter: str = ""
+
+    def adresse(self, weiter: str = "") -> str:
+        werte = {
+            "von": self.von.isoformat() if self.von else "",
+            "bis": self.bis.isoformat() if self.bis else "",
+        }
+        werte |= {"art": "" if self.art == "alle" else self.art, "weiter": weiter}
+        return urllib.parse.urlencode({k: v for k, v in werte.items() if v})
+
+
+def _datum(text: str, name: str) -> date | None:
+    if not text:
+        return None
+    if not _DATUM.fullmatch(text):
+        raise ValueError(f"{name}: Datum im Format JJJJ-MM-TT.")
+    try:
+        wert = date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{name}: kein gültiges Datum.") from None
+    if wert.year < 2000:
+        raise ValueError(f"{name}: Datum vor 2000.")
+    return wert
+
+
+def lies_filter(werte: Any) -> Filter:
+    """Filter aus Adress- oder Formularwerten (ValueError bei ungültig)."""
+    art = str(werte.get("art", "") or "alle")
+    weiter = str(werte.get("weiter", "") or "")
+    if art not in _ARTEN:
+        raise ValueError("Unbekannte Auswahl.")
+    if weiter and not _SEITE.fullmatch(weiter):
+        raise ValueError("Ungültige Seitenangabe.")
+    f = Filter(
+        _datum(str(werte.get("von", "")), "Von"), _datum(str(werte.get("bis", "")), "Bis"), art, weiter
+    )
+    if f.von and f.bis and f.von > f.bis:
+        raise ValueError("Zeitraum: „von“ liegt nach „bis“.")
+    return f
+
+
+def _zurueck(request: Request, ansicht: str = "") -> Response:
+    """Zurück zur Gmail-Seite, wenn möglich mit denselben Filtern (nur gültige Werte)."""
+    ziel = pfad(request, "/gmail")
+    try:
+        werte = dict(urllib.parse.parse_qsl(ansicht, max_num_fields=4, strict_parsing=bool(ansicht)))
+        if set(werte) <= {"von", "bis", "art", "weiter"}:
+            adresse = lies_filter(werte).adresse(werte.get("weiter", ""))
+            ziel += f"?{adresse}" if adresse else ""
+    except ValueError:
+        pass
+    return RedirectResponse(ziel, status_code=303)
+
+
+async def _ansicht(request: Request) -> str:
+    form = await request.form()
+    try:
+        return str(form.get("ansicht", ""))[:1000]
+    finally:
+        await form.close()
 
 
 @router.get("/gmail")
 async def gmail_seite(request: Request, db: Db) -> HTMLResponse:
     suche = google_zugang.gmail_suche(db)
     try:
+        f = lies_filter(request.query_params)
+        ausdruck = gmail.suchausdruck(suche, f.von, f.bis, f.art)
+    except ValueError as fehler:
+        return _seite(request, 400, fehler=str(fehler), suche=suche)
+    try:
         q = google_zugang.gmail_quelle(request)
         if q is None:
             return _seite(request, eingerichtet=False)
-        nachrichten = await run_in_threadpool(q.suche, suche)
-    except GmailFehler as f:
-        return _fehlerseite(request, f, suche=suche)
+        nachrichten, weiter = await run_in_threadpool(q.suche_seite, ausdruck, f.weiter)
+    except GmailFehler as fehler:
+        return _fehlerseite(request, fehler, suche=ausdruck, filter=f)
     gemerkt = liste_gmail(db)
+    neu = [n for n in nachrichten if n.id not in gemerkt]
+    basis = pfad(request, "/gmail")
     return _seite(
         request,
         konto=q.konto,
-        suche=suche,
-        nachrichten=[n for n in nachrichten if n.id not in gemerkt],
+        suche=ausdruck,
+        filter=f,
+        nachrichten=neu,
+        ausgelassen=len(nachrichten) - len(neu),
+        weiter_url=f"{basis}?{f.adresse(weiter)}" if weiter else "",
+        neueste_url=f"{basis}?{f.adresse()}".rstrip("?") if f.weiter else "",
         gemerkt=gemerkt,
         ignoriert=[e for e in gemerkt.values() if e.status == "ignoriert"],
     )
@@ -158,6 +246,7 @@ async def gmail_ignorieren(request: Request, db: Db, nachricht_id: str) -> Respo
     if not gmail.gueltige_nachricht_id(nachricht_id):
         return _zurueck(request)
     form = await request.form()
+    ansicht = str(form.get("ansicht", ""))[:1000]
     try:
         name = eingaben.text(str(form.get("name", "")), "Name", 255) or nachricht_id
     except eingaben.Ungueltig:
@@ -173,13 +262,14 @@ async def gmail_ignorieren(request: Request, db: Db, nachricht_id: str) -> Respo
         )
     except sqlite3.IntegrityError:
         pass  # schon gemerkt
-    return _zurueck(request)
+    return _zurueck(request, ansicht)
 
 
 @router.post("/gmail/{kennung}/wieder")
-def gmail_wieder(request: Request, db: Db, kennung: str) -> Response:
+async def gmail_wieder(request: Request, db: Db, kennung: str) -> Response:
+    ansicht = await _ansicht(request)
     vergiss_gmail(db, kennung)
-    return _zurueck(request)
+    return _zurueck(request, ansicht)
 
 
 # --- Rückruf von Google --------------------------------------------------------------------------

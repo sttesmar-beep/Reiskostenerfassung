@@ -12,6 +12,7 @@ import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -142,6 +143,8 @@ class NachgebautesGmail:
     widerrufen: list[str] = field(default_factory=list)
     challenge: str = ""
     rueckruf: str = "https://testserver/reisekosten/gmail/rueckruf"
+    weitere_seite: str = ""  # nextPageToken der ersten Seite (leer: nur eine Seite)
+    suchen: list[dict[str, str]] = field(default_factory=list)
 
     def __call__(self, anfrage: urllib.request.Request, max_bytes: int) -> tuple[int, bytes]:
         url = anfrage.full_url
@@ -161,8 +164,15 @@ class NachgebautesGmail:
             return 200, json.dumps({"emailAddress": "ich@example.org"}).encode()
         if pfad == "/messages":
             assert parameter["maxResults"] == "25"
+            self.suchen.append(parameter)
+            if parameter.get("pageToken"):  # zweite Seite: nur die letzte Nachricht
+                assert parameter["pageToken"] == self.weitere_seite
+                return 200, json.dumps({"messages": [{"id": list(self.nachrichten)[-1]}]}).encode()
             ids = [{"id": i} for i in self.nachrichten] + [{"id": "../boese"}]
-            return 200, json.dumps({"messages": ids}).encode()
+            antwort: dict[str, object] = {"messages": ids}
+            if self.weitere_seite:
+                antwort["nextPageToken"] = self.weitere_seite
+            return 200, json.dumps(antwort).encode()
         if m := re.fullmatch(r"/messages/(\w+)/attachments/([\w-]+)", pfad):
             if m.group(2) not in self.anhaenge:
                 return 404, b"{}"
@@ -335,6 +345,42 @@ def test_zu_grosser_anhang(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_widerrufenes_token() -> None:
     with pytest.raises(NeuVerbinden, match="neu verbinden"):
         _gmail(NachgebautesGmail(gesperrt=True)).suche("x")
+
+
+def test_suchausdruck_ohne_filter_unveraendert() -> None:
+    assert gmail.suchausdruck(gmail.STANDARD_SUCHE, None, None, "alle") == gmail.STANDARD_SUCHE
+
+
+def test_suchausdruck_zeitraum_ersetzt_jahresgrenze() -> None:
+    basis = "newer_than:1y -older_than:2d after:2020/1/1 before:2030/1/1 (Buchung OR booking)"
+    q = gmail.suchausdruck(basis, date(2025, 1, 1), date(2025, 3, 31), "alle")
+    assert q == "(Buchung OR booking) after:2025/01/01 before:2025/04/01"  # before ist exklusiv
+    assert gmail.suchausdruck("newer_than:1y", date(2024, 2, 29), None, "alle") == "after:2024/02/29"
+    assert gmail.suchausdruck("x", None, date(2025, 12, 31), "alle") == "x before:2026/01/01"
+
+
+def test_suchausdruck_art() -> None:
+    buchung = gmail.suchausdruck("newer_than:1y", None, None, "buchung")
+    assert buchung.startswith("newer_than:1y (") and "Buchungsbestätigung" in buchung
+    assert gmail.suchausdruck("newer_than:1y", None, None, "rechnung") == "newer_than:1y has:attachment"
+    with pytest.raises(ValueError):
+        gmail.suchausdruck("x", None, None, "boese")
+    with pytest.raises(ValueError):
+        gmail.suchausdruck("x", date(2025, 2, 1), date(2025, 1, 31), "alle")
+    with pytest.raises(ValueError):  # zu lang mit Zusätzen
+        gmail.suchausdruck("x" * 290, None, None, "buchung")
+
+
+def test_suche_blaettern() -> None:
+    google = NachgebautesGmail(weitere_seite="12345678901234567890")
+    g = _gmail(google)
+    erste, weiter = g.suche_seite("has:attachment")
+    assert len(erste) == 4 and weiter == "12345678901234567890"
+    zweite, weiter = g.suche_seite("has:attachment", "12345678901234567890")
+    assert [n.id for n in zweite] == ["0000ffff4444aaaa"] and weiter == ""
+    assert google.suchen[-1]["pageToken"] == "12345678901234567890"
+    with pytest.raises(GmailFehler):
+        g.suche_seite("x", "../boese")
 
 
 @pytest.mark.parametrize("suche", ["", "a\nb", "x" * 301, "\x00"])
@@ -556,6 +602,55 @@ def test_ausblenden_und_wieder(c: TestClient, tmp_path: Path) -> None:
     assert "Nachrichten (3)" in seite and "Ausgeblendet (1)" in seite
     c.post("/gmail/0000aaaa1111bbbb/wieder")
     assert "Ausgeblendet (" not in c.get("/gmail").text
+
+
+def test_filter_und_aeltere_laden(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    _google(c).weitere_seite = "98765432109876543210"
+    seite = c.get("/gmail", params={"von": "2025-01-01", "bis": "2025-03-31", "art": "buchung"})
+    assert seite.status_code == 200, seite.text
+    q = _google(c).suchen[-1]["q"]
+    assert "newer_than" not in q and "after:2025/01/01 before:2025/04/01" in q and "Buchungsbestätigung" in q
+    assert 'value="2025-01-01"' in seite.text and 'value="buchung" selected' in seite.text
+    treffer = re.search(r'href="([^"]*weiter=98765432109876543210[^"]*)"[^>]*>Ältere laden', seite.text)
+    assert treffer, seite.text
+    adresse = treffer.group(1).replace("&amp;", "&").removeprefix("/reisekosten")
+    zweite = c.get(adresse)
+    assert (
+        zweite.status_code == 200 and "Nachrichten (1)" in zweite.text and "Ältere laden" not in zweite.text
+    )
+    assert _google(c).suchen[-1]["q"] == q and _google(c).suchen[-1]["pageToken"] == "98765432109876543210"
+    assert "Neueste anzeigen" in zweite.text
+    # Ausblenden auf Seite 2 führt zurück auf dieselbe Ansicht
+    ansicht = urllib.parse.urlsplit(adresse).query
+    antwort = c.post("/gmail/0000ffff4444aaaa/ignorieren", data={"name": "x", "ansicht": ansicht})
+    assert antwort.headers["location"] == "/reisekosten/gmail?" + ansicht
+    boese = c.post("/gmail/0000ffff4444aaaa/wieder", data={"ansicht": "x=1&von=<script>"})
+    assert boese.headers["location"] == "/reisekosten/gmail"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"von": "2025-02-30"},
+        {"von": "2025-03-01", "bis": "2025-02-01"},
+        {"art": "<script>"},
+        {"weiter": "../x"},
+    ],
+)
+def test_filter_falsch(c: TestClient, tmp_path: Path, params: dict[str, str]) -> None:
+    _verbunden(c, tmp_path)
+    anzahl = len(_google(c).suchen)
+    seite = c.get("/gmail", params=params)
+    assert seite.status_code == 400 and 'role="alert"' in seite.text and "<script>" not in seite.text
+    assert len(_google(c).suchen) == anzahl  # nichts an Google geschickt
+
+
+def test_ohne_filter_wie_bisher(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    seite = c.get("/gmail").text
+    assert _google(c).suchen[-1]["q"] == gmail.STANDARD_SUCHE and "pageToken" not in _google(c).suchen[-1]
+    assert "Ältere laden" not in seite and "Neueste anzeigen" not in seite
 
 
 def test_abgelaufene_verbindung(c: TestClient, tmp_path: Path) -> None:

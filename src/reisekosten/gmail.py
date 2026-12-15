@@ -26,7 +26,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from reisekosten import belege
@@ -53,6 +53,7 @@ ZEITLIMIT = 30
 _NACHRICHT_ID = re.compile(r"[0-9a-f]{8,32}")
 _TEIL = re.compile(r"[0-9]{1,4}(?:\.[0-9]{1,4}){0,5}")
 _ANHANG_ID = re.compile(r"([0-9a-f]{8,32}):([0-9]{1,4}(?:\.[0-9]{1,4}){0,5})")
+_SEITE = re.compile(r"[0-9A-Za-z_-]{1,200}")  # nextPageToken von Gmail
 _STEUERZEICHEN = re.compile(r"[\x00-\x1f\x7f]")
 _ENDUNGEN = (".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic")
 
@@ -132,6 +133,35 @@ def pruefe_suche(text: str) -> str:
     if not text or len(text) > MAX_SUCHE or _STEUERZEICHEN.search(text):
         raise ValueError(f"Suche: 1 bis {MAX_SUCHE} Zeichen, ohne Zeilenumbrüche.")
     return text
+
+
+# Filter der Gmail-Seite: was zur gespeicherten Suche hinzukommt
+ARTEN = {
+    "alle": "",
+    "buchung": "(Buchungsbestätigung OR Reservierungsbestätigung OR Reservierung OR Buchung OR booking "
+    "OR reservation OR confirmation)",
+    "rechnung": "has:attachment",
+}
+_ZEITANGABE = re.compile(r"(?<!\S)-?(?:newer_than|older_than|newer|older|after|before):\S+")
+
+
+def suchausdruck(basis: str, von: date | None, bis: date | None, art: str) -> str:
+    """Gespeicherte Suche plus Filter der Seite. Mit Zeitraum ersetzen von/bis die Zeitangaben der
+    gespeicherten Suche (z. B. newer_than:1y), damit auch ältere Mails erreichbar sind.
+    ValueError bei Fehler."""
+    if art not in ARTEN:
+        raise ValueError("Unbekannte Art.")
+    if von and bis and von > bis:
+        raise ValueError("Zeitraum: „von“ liegt nach „bis“.")
+    teile = [pruefe_suche(basis)]
+    if von or bis:
+        teile = [" ".join(_ZEITANGABE.sub(" ", teile[0]).split())]
+        if von:
+            teile.append(f"after:{von:%Y/%m/%d}")
+        if bis:
+            teile.append(f"before:{bis + timedelta(days=1):%Y/%m/%d}")  # before ist exklusiv
+    teile.append(ARTEN[art])
+    return pruefe_suche(" ".join(t for t in teile if t))
 
 
 # --- Zugangsdaten --------------------------------------------------------------------------------
@@ -462,13 +492,24 @@ class Gmail:
 
     def suche(self, ausdruck: str) -> list[Nachricht]:
         """Neueste passende Nachrichten (höchstens MAX_NACHRICHTEN), mit und ohne Anhang."""
-        parameter = urllib.parse.urlencode({"q": pruefe_suche(ausdruck), "maxResults": str(MAX_NACHRICHTEN)})
+        return self.suche_seite(ausdruck)[0]
+
+    def suche_seite(self, ausdruck: str, seite: str = "") -> tuple[list[Nachricht], str]:
+        """Eine Seite passender Nachrichten (neueste zuerst) und die Kennung der nächsten (älteren) Seite
+        ("" = keine weitere)."""
+        werte = {"q": pruefe_suche(ausdruck), "maxResults": str(MAX_NACHRICHTEN)}
+        if seite:
+            if not _SEITE.fullmatch(seite):
+                raise GmailFehler("Ungültige Seitenangabe.")
+            werte["pageToken"] = seite
+        antwort = self._hole(f"/messages?{urllib.parse.urlencode(werte)}")
         ids = [
             str(m.get("id"))
-            for m in self._hole(f"/messages?{parameter}").get("messages", []) or []
+            for m in antwort.get("messages", []) or []
             if isinstance(m, dict) and _NACHRICHT_ID.fullmatch(str(m.get("id", "")))
         ]
-        return [self._nachricht(i)[0] for i in ids]
+        weiter = str(antwort.get("nextPageToken", "") or "")
+        return [self._nachricht(i)[0] for i in ids], weiter if _SEITE.fullmatch(weiter) else ""
 
     def nachricht(self, nachricht_id: str) -> Nachricht:
         if not _NACHRICHT_ID.fullmatch(nachricht_id):

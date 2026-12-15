@@ -51,7 +51,8 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    **Eingang**: alles Offene an einer Stelle – neue Buchungen und Rechnungen (aus Gmail, Drive oder hochgeladen),
    gebuchte Wochen, deren Rechnung fehlt, und Stornofristen. **Drive**: Rechnungen aus dem freigegebenen
    Google-Drive-Ordner übernehmen. **Gmail**: je Mail „Als Buchung übernehmen“ (Buchungsbestätigung, auch ohne
-   Anhang) oder „Als Rechnung übernehmen“ (Anhang).
+   Anhang) oder „Als Rechnung übernehmen“ (Anhang). Je Seite 25 Treffer, „Ältere laden“ blättert weiter; Filter
+   „von/bis“ (auch älter als 12 Monate) und „Nur Buchungen“ / „Nur mit Anhang“ gelten nur für die Anzeige.
    **Buchung oder Rechnung**: Eine Buchung legt die Woche als „gebucht“ an (vorläufig, mit Stornofrist) – sie
    steht in Planung und Kosten, zählt aber noch nicht zur Steuer. Kommt die Hotelrechnung, wählt man bei ihr
    „Buchung durch Rechnung ersetzen“: die vorläufigen Beträge werden ersetzt, die Woche ist „abgerechnet“.
