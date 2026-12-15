@@ -156,6 +156,20 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
     ) WHERE (SELECT COUNT(*) FROM beleg b WHERE b.aufenthalt_id = belegposition.aufenthalt_id) = 1;
     CREATE INDEX belegposition_beleg ON belegposition(beleg_id);
     """,
+    # 8: Gmail-Übernahmen wissen, welcher Entwurf bzw. Beleg aus ihnen entstand (Zurück, Zurücksetzen).
+    # Übernahme: Verknüpfung über den Dateinamen (der Name der Übernahme ist der Name des Belegs).
+    """
+    ALTER TABLE gmail_anhang ADD COLUMN entwurf_id INTEGER REFERENCES entwurf(id) ON DELETE SET NULL;
+    ALTER TABLE gmail_anhang ADD COLUMN beleg_id INTEGER REFERENCES beleg(id) ON DELETE SET NULL;
+    UPDATE gmail_anhang SET entwurf_id = (
+        SELECT MAX(e.id) FROM entwurf e WHERE e.originalname = gmail_anhang.name
+    ) WHERE status = 'uebernommen';
+    UPDATE gmail_anhang SET beleg_id = (
+        SELECT MAX(b.id) FROM beleg b WHERE b.originalname = gmail_anhang.name
+    ) WHERE status = 'uebernommen' AND entwurf_id IS NULL;
+    CREATE INDEX gmail_anhang_entwurf ON gmail_anhang(entwurf_id);
+    CREATE INDEX gmail_anhang_beleg ON gmail_anhang(beleg_id);
+    """,
 )
 
 

@@ -19,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData, UploadFile
 
-from reisekosten import belege, eingaben, export, google_zugang, pruefungen, rechnung
+from reisekosten import belege, eingaben, export, gmail_routen, google_zugang, pruefungen, rechnung
 from reisekosten.berechnung import (
     POSITIONSART_TEXT,
     Aufenthalt,
@@ -49,6 +49,7 @@ from reisekosten.speicher import (
     bestaetigte_wochen,
     entwurf_zuordnen,
     fuege_position_hinzu,
+    gmail_zu_entwurf,
     lade_aufenthalt,
     lade_beleg,
     lade_entwurf,
@@ -595,6 +596,8 @@ def _aufenthalt_seite(
     ausgelesen: Beleg | None = None,
     von_bis: tuple[date, date] | None = None,
     buchung: bool = False,
+    gmail_zurueck: str = "",
+    ansicht: str = "",
 ) -> HTMLResponse:
     g = lade_grunddaten(db)
     zielwochen: list[tuple[Aufenthalt, str]] = []
@@ -643,6 +646,8 @@ def _aufenthalt_seite(
         buchung=buchung,
         buchungsbelege=buchungsbelege,
         storno_tage=storno_tage,
+        gmail_zurueck=gmail_zurueck,
+        ansicht=ansicht,
         staende={
             Stand.GEBUCHT.value: "Gebucht – Rechnung kommt noch",
             Stand.ABGERECHNET.value: "Abgerechnet – Rechnung liegt vor",
@@ -1191,6 +1196,9 @@ def _entwurf_seite(
         werte["stand"] = (Stand.GEBUCHT if buchung else Stand.ABGERECHNET).value
         werte["storno_bis"] = v.storno_bis.isoformat(timespec="minutes") if v.storno_bis else ""
     hinweise = [*_doppelte(request, db, e), *v.hinweise]
+    # aus Gmail übernommen: zurück zur Gmail-Seite mit denselben Filtern
+    ansicht = gmail_routen.ansicht_sauber(str(request.query_params.get("ansicht", ""))[:1000])
+    aus_gmail = gmail_zu_entwurf(db, e.id) is not None
     if v.anreise:
         hinweise.append(
             f"Uhrzeiten stehen nicht auf der {'Buchung' if buchung else 'Rechnung'} – aus der letzten Woche "
@@ -1208,6 +1216,8 @@ def _entwurf_seite(
         rechnung_hinweise=hinweise,
         von_bis=(v.anreise, v.abreise) if v.anreise and v.abreise else None,
         buchung=buchung,
+        gmail_zurueck=gmail_routen.gmail_adresse(request, ansicht) if aus_gmail else "",
+        ansicht=ansicht if aus_gmail else "",
     )
 
 
@@ -1342,10 +1352,18 @@ async def entwurf_ersetzt_buchung(request: Request, db: Db, entwurf_id: int) -> 
 
 
 @router.post("/entwuerfe/{entwurf_id}/loeschen")
-def entwurf_loeschen(request: Request, db: Db, entwurf_id: int) -> Response:
+async def entwurf_loeschen(request: Request, db: Db, entwurf_id: int) -> Response:
+    """Verwerfen. Stammt der Entwurf aus Gmail, ist die Mail danach wieder neu (zurück zur Gmail-Seite)."""
+    form = await request.form()
+    ansicht = str(form.get("ansicht", ""))[:1000]
+    await form.close()
     e = lade_entwurf(db, entwurf_id)
     if e is None:
         return _nicht_gefunden(request)
+    kennung = gmail_zu_entwurf(db, e.id)
+    if kennung is not None:
+        gmail_routen.setze_zurueck(request, db, kennung)  # löscht Entwurf und Datei mit
+        return RedirectResponse(gmail_routen.gmail_adresse(request, ansicht), status_code=303)
     loesche_entwurf(db, e.id)
     belege.loesche_dateien(einstellungen(request).datenverzeichnis, [e.datei])
     return _weiter(request, "/")

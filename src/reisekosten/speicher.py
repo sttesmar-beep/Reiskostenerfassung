@@ -334,6 +334,10 @@ def loesche_entwurf(db: sqlite3.Connection, entwurf_id: int) -> None:
 def entwurf_zuordnen(db: sqlite3.Connection, entwurf: Beleg, aufenthalt_id: int, buchung: bool) -> int:
     """Macht aus dem Entwurf einen Beleg der Woche (gleiche Datei); gibt die Beleg-ID zurück."""
     beleg_id = lege_beleg_an(db, replace(entwurf, id=0, aufenthalt_id=aufenthalt_id, buchung=buchung))
+    # Gmail-Herkunft wandert mit (sonst löschte ON DELETE SET NULL die Verknüpfung)
+    db.execute(
+        "UPDATE gmail_anhang SET beleg_id = ?, entwurf_id = NULL WHERE entwurf_id = ?", (beleg_id, entwurf.id)
+    )
     loesche_entwurf(db, entwurf.id)
     return beleg_id
 
@@ -368,19 +372,45 @@ def vergiss_drive(db: sqlite3.Connection, datei_id: str) -> bool:
     return db.execute("DELETE FROM drive_datei WHERE id = ?", (datei_id,)).rowcount > 0
 
 
-def liste_gmail(db: sqlite3.Connection) -> dict[str, DriveEintrag]:
-    """Gmail-Anhänge (ID = Nachricht:Teil), die schon übernommen oder ignoriert sind."""
+@dataclass(frozen=True)
+class GmailEintrag(DriveEintrag):
+    """Übernommene oder ausgeblendete Gmail-Nachricht bzw. -Anhang; dazu, was daraus wurde."""
+
+    entwurf_id: int | None = None  # noch offener Entwurf
+    beleg_id: int | None = None  # Beleg einer Woche
+    aufenthalt_id: int | None = None  # Woche dieses Belegs
+
+
+def liste_gmail(db: sqlite3.Connection) -> dict[str, GmailEintrag]:
+    """Gmail-Nachrichten (ID:mail) und -Anhänge (ID = Nachricht:Teil), die übernommen oder ignoriert sind."""
     return {
-        z["id"]: DriveEintrag(z["id"], z["name"], z["status"], z["geaendert"])
-        for z in db.execute("SELECT * FROM gmail_anhang ORDER BY geaendert DESC, id")
+        z["id"]: GmailEintrag(
+            z["id"],
+            z["name"],
+            z["status"],
+            z["geaendert"],
+            z["entwurf_id"],
+            z["beleg_id"],
+            z["aufenthalt_id"],
+        )
+        for z in db.execute(
+            "SELECT g.*, b.aufenthalt_id FROM gmail_anhang g LEFT JOIN beleg b ON b.id = g.beleg_id"
+            " ORDER BY g.geaendert DESC, g.id"
+        )
     }
 
 
-def merke_gmail(db: sqlite3.Connection, e: DriveEintrag) -> None:
+def gmail_zu_entwurf(db: sqlite3.Connection, entwurf_id: int) -> str | None:
+    """Kennung der Gmail-Übernahme, aus der dieser Entwurf stammt."""
+    z = db.execute("SELECT id FROM gmail_anhang WHERE entwurf_id = ?", (entwurf_id,)).fetchone()
+    return str(z["id"]) if z else None
+
+
+def merke_gmail(db: sqlite3.Connection, e: GmailEintrag) -> None:
     """Wirft sqlite3.IntegrityError, wenn der Anhang schon gemerkt ist."""
     db.execute(
-        "INSERT INTO gmail_anhang (id, name, status, geaendert) VALUES (?, ?, ?, ?)",
-        (e.id, e.name, e.status, e.geaendert),
+        "INSERT INTO gmail_anhang (id, name, status, geaendert, entwurf_id) VALUES (?, ?, ?, ?, ?)",
+        (e.id, e.name, e.status, e.geaendert, e.entwurf_id),
     )
 
 

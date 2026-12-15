@@ -52,7 +52,11 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    gebuchte Wochen, deren Rechnung fehlt, und Stornofristen. **Drive**: Rechnungen aus dem freigegebenen
    Google-Drive-Ordner übernehmen. **Gmail**: je Mail „Als Buchung übernehmen“ (Buchungsbestätigung, auch ohne
    Anhang) oder „Als Rechnung übernehmen“ (Anhang). Je Seite 25 Treffer, „Ältere laden“ blättert weiter; Filter
-   „von/bis“ (auch älter als 12 Monate) und „Nur Buchungen“ / „Nur mit Anhang“ gelten nur für die Anzeige.
+   „von/bis“ (auch älter als 12 Monate) und „Nur Buchungen“ (ohne Werbung, Newsletter, Bewertungsmails) /
+   „Nur mit Anhang“ gelten nur für die Anzeige. Erkannte Buchungsmails zeigen vorab Zeitraum, KW, Nächte, Betrag
+   und Stornofrist, dazu einen Hinweis, wenn die Woche schon erfasst ist. „« Zurück zu Gmail“ führt mit denselben
+   Filtern zurück; „verwerfen“ macht die Mail wieder neu. „Zurücksetzen“ bei einer übernommenen Mail löscht einen
+   noch offenen Entwurf; ein Beleg, der schon in einer Woche steckt, bleibt dort (selbst löschen).
    **Buchung oder Rechnung**: Eine Buchung legt die Woche als „gebucht“ an (vorläufig, mit Stornofrist) – sie
    steht in Planung und Kosten, zählt aber noch nicht zur Steuer. Kommt die Hotelrechnung, wählt man bei ihr
    „Buchung durch Rechnung ersetzen“: die vorläufigen Beträge werden ersetzt, die Woche ist „abgerechnet“.

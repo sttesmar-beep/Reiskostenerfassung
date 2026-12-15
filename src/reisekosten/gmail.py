@@ -136,10 +136,14 @@ def pruefe_suche(text: str) -> str:
 
 
 # Filter der Gmail-Seite: was zur gespeicherten Suche hinzukommt
+MAX_AUSDRUCK = 1000  # Zeichen: Grundsuche plus Filter der Seite
 ARTEN = {
     "alle": "",
+    # Buchung einer Unterkunft – ohne Werbung, soziale Netze, Newsletter und Bewertungsaufforderungen
     "buchung": "(Buchungsbestätigung OR Reservierungsbestätigung OR Reservierung OR Buchung OR booking "
-    "OR reservation OR confirmation)",
+    "OR reservation OR confirmation) (Hotel OR Unterkunft OR Zimmer OR Übernachtung OR Apartment OR "
+    "Aparthotel OR Pension OR room OR accommodation OR property) -category:promotions -category:social "
+    "-from:newsletter -subject:Newsletter -subject:Bewerten -subject:Bewertung -subject:review",
     "rechnung": "has:attachment",
 }
 _ZEITANGABE = re.compile(r"(?<!\S)-?(?:newer_than|older_than|newer|older|after|before):\S+")
@@ -161,7 +165,10 @@ def suchausdruck(basis: str, von: date | None, bis: date | None, art: str) -> st
         if bis:
             teile.append(f"before:{bis + timedelta(days=1):%Y/%m/%d}")  # before ist exklusiv
     teile.append(ARTEN[art])
-    return pruefe_suche(" ".join(t for t in teile if t))
+    ausdruck = " ".join(t for t in teile if t)
+    if len(ausdruck) > MAX_AUSDRUCK:
+        raise ValueError("Suche mit Filtern zu lang – Grundsuche unter System kürzen.")
+    return ausdruck
 
 
 # --- Zugangsdaten --------------------------------------------------------------------------------
@@ -401,6 +408,8 @@ class Gmail:
         self._token: tuple[str, float] | None = None
         self._sperre = threading.Lock()
         self._nachrichten: dict[str, tuple[Nachricht, dict[str, Any]]] = {}
+        self._payloads: dict[str, dict[str, Any]] = {}  # bis der Mailtext gelesen ist
+        self._texte: dict[str, str] = {}  # bereinigter Mailtext (für Vorschau und Übernahme)
 
     def _zugriffstoken(self) -> str:
         with self._sperre:
@@ -487,7 +496,10 @@ class Gmail:
         )
         if len(self._nachrichten) > 200:
             self._nachrichten.clear()
+            self._payloads.clear()
+            self._texte.clear()
         self._nachrichten[nachricht_id] = (n, {a.teil: body for a, body in teile})
+        self._payloads[nachricht_id] = payload
         return self._nachrichten[nachricht_id]
 
     def suche(self, ausdruck: str) -> list[Nachricht]:
@@ -497,7 +509,9 @@ class Gmail:
     def suche_seite(self, ausdruck: str, seite: str = "") -> tuple[list[Nachricht], str]:
         """Eine Seite passender Nachrichten (neueste zuerst) und die Kennung der nächsten (älteren) Seite
         ("" = keine weitere)."""
-        werte = {"q": pruefe_suche(ausdruck), "maxResults": str(MAX_NACHRICHTEN)}
+        if not ausdruck.strip() or len(ausdruck) > MAX_AUSDRUCK or _STEUERZEICHEN.search(ausdruck):
+            raise GmailFehler("Ungültige Suche.")
+        werte = {"q": ausdruck.strip(), "maxResults": str(MAX_NACHRICHTEN)}
         if seite:
             if not _SEITE.fullmatch(seite):
                 raise GmailFehler("Ungültige Seitenangabe.")
@@ -533,7 +547,11 @@ class Gmail:
         """Bereinigter Text der Nachricht: der Textteil, sonst der sichtbare Text des HTML-Teils."""
         if not _NACHRICHT_ID.fullmatch(nachricht_id):
             raise GmailFehler("Ungültige Nachrichten-Kennung.")
-        payload = self._hole(f"/messages/{nachricht_id}?format=full").get("payload")
+        if nachricht_id in self._texte:
+            return self._texte[nachricht_id]
+        payload = self._payloads.pop(nachricht_id, None) or self._hole(
+            f"/messages/{nachricht_id}?format=full"
+        ).get("payload")
         gefunden: dict[str, dict[str, Any]] = {}
         stapel = [payload] if isinstance(payload, dict) else []
         while stapel:
@@ -548,7 +566,8 @@ class Gmail:
                 roh = self._teilinhalt(nachricht_id, gefunden[mime], MAX_MAILTEXT).decode("utf-8", "replace")
                 text = html_zu_text(roh) if mime == "text/html" else roh
                 if text.strip():
-                    return bereinige(text)
+                    self._texte[nachricht_id] = bereinige(text)
+                    return self._texte[nachricht_id]
         raise GmailFehler("Die Nachricht enthält keinen lesbaren Text.")
 
     def anhang(self, anhang_id: str) -> tuple[Anhang, Nachricht]:

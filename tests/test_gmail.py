@@ -367,8 +367,6 @@ def test_suchausdruck_art() -> None:
         gmail.suchausdruck("x", None, None, "boese")
     with pytest.raises(ValueError):
         gmail.suchausdruck("x", date(2025, 2, 1), date(2025, 1, 31), "alle")
-    with pytest.raises(ValueError):  # zu lang mit Zusätzen
-        gmail.suchausdruck("x" * 290, None, None, "buchung")
 
 
 def test_suche_blaettern() -> None:
@@ -698,3 +696,159 @@ def test_suche_einstellen(c: TestClient, tmp_path: Path) -> None:
     )
     c.post("/system/gmail/suche", data={"zuruecksetzen": "1"})
     assert gmail.STANDARD_SUCHE.split()[0] in c.get("/system").text
+
+
+# --- Vorschau, Zurück, Zurücksetzen -------------------------------------------------------------
+
+_WOCHE = {
+    "anreise": "2027-03-09T07:00", "abreise": "2027-03-11T18:00",
+    "unterkunft": "Hotel Beispielhof", "familienheimfahrt": "1", "gestellt_fruehstueck": "0",
+    "gestellt_mittag_abend": "0",
+}  # fmt: skip
+
+
+def _abfrage(sql: str, tmp_path: Path) -> list[tuple[object, ...]]:
+    db = verbinde(tmp_path / "daten")
+    try:
+        return [tuple(z) for z in db.execute(sql)]
+    finally:
+        db.close()
+
+
+def _block(seite: str, betreff: str) -> str:
+    """HTML des Listeneintrags mit diesem Betreff."""
+    start = seite.index(betreff)
+    return seite[start : seite.find("</li>", start)]
+
+
+def test_vorschau_zeitraum_in_der_liste(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    seite = c.get("/gmail").text
+    buchung = _block(seite, "Danke! Ihre Buchung ist bestätigt")
+    assert "Di 09.03.–Do 11.03.2027" in buchung and "KW 10" in buchung and "2 Nächte" in buchung
+    assert "stornierbar bis 07.03.2027 23:59" in buchung
+    assert "schon erfasst" not in buchung
+    assert "KW " not in _block(seite, "klein") and "KW " not in _block(seite, "Reservierung")
+    # Woche schon da → Hinweis mit Link (z. B. doppelte Buchungsmail)
+    assert c.post("/aufenthalte", data=_WOCHE).status_code == 303
+    (woche,) = _abfrage("SELECT id FROM aufenthalt", tmp_path)
+    buchung = _block(c.get("/gmail").text, "Danke! Ihre Buchung ist bestätigt")
+    assert "schon erfasst" in buchung and f'href="/reisekosten/aufenthalte/{woche[0]}"' in buchung
+
+
+def test_vorschau_angrenzende_woche_ist_kein_treffer(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    danach = _WOCHE | {"anreise": "2027-03-11T07:00", "abreise": "2027-03-12T18:00"}  # beginnt am Abreisetag
+    assert c.post("/aufenthalte", data=danach).status_code == 303
+    assert "schon erfasst" not in _block(c.get("/gmail").text, "Danke! Ihre Buchung ist bestätigt")
+
+
+def test_zurueck_zu_gmail_und_verwerfen_setzt_zurueck(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    ansicht = "von=2025-01-01&art=buchung"
+    antwort = c.post("/gmail/0000eeee3333ffff/buchung", data={"ansicht": ansicht})
+    assert antwort.status_code == 303
+    ort = antwort.headers["location"]
+    assert re.fullmatch(r"/reisekosten/entwuerfe/\d+\?ansicht=von%3D2025-01-01%26art%3Dbuchung", ort), ort
+    nr = int(re.findall(r"\d+", ort.split("?")[0])[0])
+    formular = c.get(ort.removeprefix("/reisekosten")).text
+    assert (
+        'href="/reisekosten/gmail?von=2025-01-01&amp;art=buchung"' in formular
+        and "Zurück zu Gmail" in formular
+    )
+    assert f'name="ansicht" value="{ansicht.replace("&", "&amp;")}"' in formular
+    (datei,) = _abfrage("SELECT datei FROM entwurf", tmp_path)[0]
+    verworfen = c.post(f"/entwuerfe/{nr}/loeschen", data={"ansicht": ansicht})
+    assert verworfen.headers["location"] == "/reisekosten/gmail?von=2025-01-01&art=buchung"
+    assert _abfrage("SELECT * FROM entwurf", tmp_path) == []
+    assert not (tmp_path / "daten" / str(datei)).exists()
+    assert _abfrage("SELECT * FROM gmail_anhang", tmp_path) == []  # Mail wieder frei
+    seite = c.get("/gmail").text
+    assert "✓ als Buchung übernommen" not in seite and seite.count(">Als Buchung übernehmen</button>") == 4
+    # ohne Ansicht: zurück zur ungefilterten Gmail-Seite; Entwurf ohne Gmail-Herkunft wie bisher zur Übersicht
+    nr = _entwurf_nr(c.post("/gmail/0000eeee3333ffff/buchung"))
+    assert "Zurück zu Gmail" in c.get(f"/entwuerfe/{nr}").text
+    assert c.post(f"/entwuerfe/{nr}/loeschen").headers["location"] == "/reisekosten/gmail"
+
+
+def test_zuruecksetzen_offener_entwurf(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    nr = _entwurf_nr(c.post("/gmail/0000aaaa1111bbbb:1.0/rechnung"))
+    eintrag = _block(c.get("/gmail").text, "Ihre Buchung")
+    assert "✓ Rechnung.pdf übernommen" in eintrag and f'href="/reisekosten/entwuerfe/{nr}"' in eintrag
+    antwort = c.post("/gmail/0000aaaa1111bbbb:1.0/zuruecksetzen", data={"ansicht": "art=rechnung"})
+    assert antwort.headers["location"] == "/reisekosten/gmail?art=rechnung"
+    assert c.get(f"/entwuerfe/{nr}").status_code == 404
+    assert _abfrage("SELECT * FROM gmail_anhang", tmp_path) == []
+    assert 'Als Rechnung übernehmen: <span class="name">Rechnung.pdf' in c.get("/gmail").text
+    assert c.post("/gmail/../boese/zuruecksetzen").status_code in (303, 404)  # unbekannt: nichts passiert
+
+
+def test_zuruecksetzen_nach_angelegter_woche_laesst_woche_stehen(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    nr = _entwurf_nr(c.post("/gmail/0000eeee3333ffff/buchung"))
+    daten = _WOCHE | {
+        "entwurf": str(nr),
+        "pos_ok_0": "1",
+        "pos_art_0": "uebernachtung",
+        "pos_betrag_0": "126,26",
+    }
+    assert c.post("/aufenthalte", data=daten).status_code == 303
+    ((woche, beleg),) = _abfrage("SELECT aufenthalt_id, id FROM beleg", tmp_path)
+    assert _abfrage("SELECT entwurf_id, beleg_id FROM gmail_anhang", tmp_path) == [(None, beleg)]
+    eintrag = _block(c.get("/gmail").text, "Danke! Ihre Buchung ist bestätigt")
+    assert "✓ als Buchung übernommen" in eintrag and f'href="/reisekosten/aufenthalte/{woche}"' in eintrag
+    assert "bleibt in der Woche" in eintrag
+    assert (
+        "Di 09.03.–Do 11.03.2027" in eintrag and "schon erfasst" not in eintrag
+    )  # eigene Woche: kein Hinweis
+    c.post("/gmail/0000eeee3333ffff:mail/zuruecksetzen")
+    assert _abfrage("SELECT * FROM gmail_anhang", tmp_path) == []
+    assert _abfrage("SELECT id FROM beleg", tmp_path) == [(beleg,)]  # Beleg und Woche bleiben
+    assert _abfrage("SELECT id FROM aufenthalt", tmp_path) == [(woche,)]
+
+
+def test_ausgeblendete_mail_zuruecksetzen(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    c.post("/gmail/0000aaaa1111bbbb/ignorieren", data={"name": "x"})
+    c.post("/gmail/0000aaaa1111bbbb/zuruecksetzen")
+    assert "Ausgeblendet (" not in c.get("/gmail").text
+
+
+def test_migration_verknuepft_gmail_mit_entwurf_und_beleg(tmp_path: Path) -> None:
+    from reisekosten.datenbank import SCHEMA_VERSIONEN, migriere
+
+    daten = tmp_path / "d"
+    daten.mkdir()
+    db = verbinde(daten)
+    for nummer, skript in enumerate(SCHEMA_VERSIONEN[:7], start=1):
+        db.executescript(f"BEGIN; {skript} PRAGMA user_version = {nummer}; COMMIT;")
+    db.executescript(
+        "INSERT INTO aufenthalt (id, anreise, abreise, notiz)"
+        " VALUES (1, '2026-10-06T07:00', '2026-10-08T18:00', '');"
+        "INSERT INTO beleg (id, aufenthalt_id, datei, originalname, typ, groesse, hochgeladen) VALUES"
+        " (5, 1, 'belege/2026/a.pdf', 'Mail 2026-10-01 Buchung.pdf', 'application/pdf', 1, 'x');"
+        "INSERT INTO entwurf (id, datei, originalname, typ, groesse, hochgeladen) VALUES"
+        " (7, 'belege/2026/b.pdf', 'Rechnung.pdf', 'application/pdf', 1, 'x');"
+        "INSERT INTO gmail_anhang (id, name, status, geaendert) VALUES"
+        " ('aaaa1111bbbb2222:mail', 'Mail 2026-10-01 Buchung.pdf', 'uebernommen', 'x'),"
+        " ('cccc3333dddd4444:1', 'Rechnung.pdf', 'uebernommen', 'x'),"
+        " ('eeee5555ffff6666', 'Mail 2026-10-01 Buchung.pdf', 'ignoriert', 'x');"
+    )
+    migriere(db)
+    zeilen = {z[0]: (z[1], z[2]) for z in db.execute("SELECT id, entwurf_id, beleg_id FROM gmail_anhang")}
+    db.close()
+    assert zeilen == {
+        "aaaa1111bbbb2222:mail": (None, 5),
+        "cccc3333dddd4444:1": (7, None),
+        "eeee5555ffff6666": (None, None),  # ausgeblendet: keine Verknüpfung
+    }
+
+
+def test_nur_buchungen_ohne_werbung_und_bewertungen() -> None:
+    q = gmail.suchausdruck(gmail.STANDARD_SUCHE, None, None, "buchung")
+    for teil in ("-category:promotions", "-category:social", "-subject:Bewerten", "-from:newsletter"):
+        assert teil in q
+    assert "Hotel" in q  # Bezug zur Unterkunft nötig
+    assert "-category:promotions" not in gmail.suchausdruck(gmail.STANDARD_SUCHE, None, None, "alle")
+    assert gmail.suchausdruck("x" * gmail.MAX_SUCHE, None, None, "buchung")  # lange Grundsuche geht

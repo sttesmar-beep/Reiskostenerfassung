@@ -17,15 +17,19 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from reisekosten import belege, eingaben, geheimnisse, gmail, google_zugang, textpdf
+from reisekosten import belege, eingaben, geheimnisse, gmail, google_zugang, rechnung, textpdf
+from reisekosten.berechnung import Aufenthalt
 from reisekosten.drive_routen import beleg_jahr
-from reisekosten.gmail import Gmail, GmailFehler
+from reisekosten.gmail import Gmail, GmailFehler, Nachricht
 from reisekosten.seiten import rendere
 from reisekosten.speicher import (
     Beleg,
-    DriveEintrag,
+    GmailEintrag,
+    lade_entwurf,
     lege_entwurf_an,
+    liste_aufenthalte,
     liste_gmail,
+    loesche_entwurf,
     merke_gmail,
     transaktion,
     vergiss_gmail,
@@ -53,6 +57,8 @@ def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
     werte.setdefault("weiter_url", "")
     werte.setdefault("neueste_url", "")
     werte.setdefault("ausgelassen", 0)
+    werte.setdefault("vorschau", {})
+    werte.setdefault("ansicht", "")
     html = rendere("gmail.html", titel="Gmail", basis=pfad(request, ""), aktiv="gmail.html", **werte)
     return HTMLResponse(html, status_code=status)
 
@@ -114,17 +120,25 @@ def lies_filter(werte: Any) -> Filter:
     return f
 
 
-def _zurueck(request: Request, ansicht: str = "") -> Response:
-    """Zurück zur Gmail-Seite, wenn möglich mit denselben Filtern (nur gültige Werte)."""
-    ziel = pfad(request, "/gmail")
+def ansicht_sauber(ansicht: str) -> str:
+    """Filter der Gmail-Seite als Adressteil, neu aufgebaut aus geprüften Werten ("" bei ungültig)."""
     try:
         werte = dict(urllib.parse.parse_qsl(ansicht, max_num_fields=4, strict_parsing=bool(ansicht)))
         if set(werte) <= {"von", "bis", "art", "weiter"}:
-            adresse = lies_filter(werte).adresse(werte.get("weiter", ""))
-            ziel += f"?{adresse}" if adresse else ""
+            return lies_filter(werte).adresse(werte.get("weiter", ""))
     except ValueError:
         pass
-    return RedirectResponse(ziel, status_code=303)
+    return ""
+
+
+def gmail_adresse(request: Request, ansicht: str = "") -> str:
+    """Adresse der Gmail-Seite mit denselben Filtern (nur gültige Werte)."""
+    sauber = ansicht_sauber(ansicht)
+    return pfad(request, "/gmail") + (f"?{sauber}" if sauber else "")
+
+
+def _zurueck(request: Request, ansicht: str = "") -> Response:
+    return RedirectResponse(gmail_adresse(request, ansicht), status_code=303)
 
 
 async def _ansicht(request: Request) -> str:
@@ -152,12 +166,15 @@ async def gmail_seite(request: Request, db: Db) -> HTMLResponse:
         return _fehlerseite(request, fehler, suche=ausdruck, filter=f)
     gemerkt = liste_gmail(db)
     neu = [n for n in nachrichten if n.id not in gemerkt]
+    vorschau = await run_in_threadpool(_vorschauen, q, neu, liste_aufenthalte(db))
     basis = pfad(request, "/gmail")
     return _seite(
         request,
         konto=q.konto,
         suche=ausdruck,
         filter=f,
+        ansicht=f.adresse(f.weiter),
+        vorschau=vorschau,
         nachrichten=neu,
         ausgelassen=len(nachrichten) - len(neu),
         weiter_url=f"{basis}?{f.adresse(weiter)}" if weiter else "",
@@ -165,6 +182,51 @@ async def gmail_seite(request: Request, db: Db) -> HTMLResponse:
         gemerkt=gemerkt,
         ignoriert=[e for e in gemerkt.values() if e.status == "ignoriert"],
     )
+
+
+@dataclass(frozen=True)
+class Vorschau:
+    """Was eine erkannte Buchungsmail enthält – zum Ansehen vor dem Übernehmen."""
+
+    anreise: date
+    abreise: date
+    kw: int
+    naechte: int
+    betrag: str
+    storno: str
+    woche: Aufenthalt | None  # schon erfasste Woche mit überschneidenden Nächten
+
+
+def _vorschau(q: Gmail, n: Nachricht, wochen: list[Aufenthalt]) -> Vorschau | None:
+    """Liest die Mail wie „Als Buchung übernehmen“ (gleicher Leser); nur erkannte Buchungen."""
+    try:
+        v = rechnung.lies_rechnung(q.mailtext(n.id))
+    except (GmailFehler, ValueError):
+        return None
+    if not (v.buchung and v.anreise and v.abreise and v.abreise > v.anreise):
+        return None
+    an, ab = v.anreise, v.abreise
+    woche = next(
+        (
+            a
+            for a in sorted(wochen, key=lambda a: (a.anreise, a.id))
+            if a.anreise.date() < ab and an < a.abreise.date()
+        ),
+        None,
+    )
+    betrag = v.gesamt if v.gesamt is not None else (v.summe or None)
+    storno = eingaben.zeit_de(v.storno_bis) if v.storno_bis else ""
+    return Vorschau(
+        an, ab, an.isocalendar().week, (ab - an).days, eingaben.euro(betrag) if betrag else "", storno, woche
+    )
+
+
+def _vorschauen(q: Gmail, nachrichten: list[Nachricht], wochen: list[Aufenthalt]) -> dict[str, Vorschau]:
+    ergebnis = {}
+    for n in nachrichten:
+        if (v := _vorschau(q, n, wochen)) is not None:
+            ergebnis[n.id] = v
+    return ergebnis
 
 
 def _als_entwurf(
@@ -186,7 +248,7 @@ def _als_entwurf(
     try:
         with transaktion(db):
             neu = lege_entwurf_an(db, Beleg(0, None, None, relativ, name, mime, groesse, zeit, buchung))
-            merke_gmail(db, DriveEintrag(kennung, name, "uebernommen", zeit))
+            merke_gmail(db, GmailEintrag(kennung, name, "uebernommen", zeit, entwurf_id=neu))
     except sqlite3.IntegrityError:  # gleichzeitig schon übernommen
         belege.loesche_dateien(datenverzeichnis, [relativ])
         raise
@@ -208,8 +270,10 @@ def _rechnung(request: Request, db: sqlite3.Connection, q: Gmail, anhang_id: str
 
 
 async def _uebernimm(request: Request, db: sqlite3.Connection, kennung: str, art: str) -> Response:
-    if kennung in liste_gmail(db):
-        return _zurueck(request)
+    ansicht = ansicht_sauber(await _ansicht(request))
+    gemerkt = liste_gmail(db)
+    if kennung in gemerkt or f"{kennung}:mail" in gemerkt:
+        return _zurueck(request, ansicht)
     try:
         q = google_zugang.gmail_quelle(request)
         if q is None:
@@ -221,10 +285,12 @@ async def _uebernimm(request: Request, db: sqlite3.Connection, kennung: str, art
     except belege.BelegAbgelehnt as f:
         return _seite(request, 400, fehler=f"Nicht übernommen: {f}")
     except sqlite3.IntegrityError:
-        return _zurueck(request)
+        return _zurueck(request, ansicht)
     log.info("Gmail: %s als Entwurf %d übernommen", "Buchung" if art == "buchung" else "Rechnung", neu)
-    # direkt in das vorausgefüllte Formular (neue Woche oder zu einer vorhandenen Woche)
-    return RedirectResponse(pfad(request, f"/entwuerfe/{neu}"), status_code=303)
+    # direkt in das vorausgefüllte Formular (neue Woche oder zu einer vorhandenen Woche); die Filter der
+    # Gmail-Seite gehen mit, damit „Zurück zu Gmail“ dorthin führt
+    zusatz = "?" + urllib.parse.urlencode({"ansicht": ansicht}) if ansicht else ""
+    return RedirectResponse(pfad(request, f"/entwuerfe/{neu}") + zusatz, status_code=303)
 
 
 @router.post("/gmail/{nachricht_id}/buchung")
@@ -256,7 +322,7 @@ async def gmail_ignorieren(request: Request, db: Db, nachricht_id: str) -> Respo
     try:
         merke_gmail(
             db,
-            DriveEintrag(
+            GmailEintrag(
                 nachricht_id, name, "ignoriert", request.app.state.uhr().isoformat(timespec="seconds")
             ),
         )
@@ -269,6 +335,29 @@ async def gmail_ignorieren(request: Request, db: Db, nachricht_id: str) -> Respo
 async def gmail_wieder(request: Request, db: Db, kennung: str) -> Response:
     ansicht = await _ansicht(request)
     vergiss_gmail(db, kennung)
+    return _zurueck(request, ansicht)
+
+
+def setze_zurueck(request: Request, db: sqlite3.Connection, kennung: str) -> None:
+    """Mail/Anhang wieder als neu zeigen. Ein noch offener Entwurf daraus wird gelöscht; ein Beleg, der schon
+    zu einer Woche gehört, bleibt (dort von Hand löschen – nichts verschwindet ungefragt)."""
+    e = liste_gmail(db).get(kennung)
+    if e is None:
+        return
+    entwurf = lade_entwurf(db, e.entwurf_id) if e.entwurf_id else None
+    with transaktion(db):
+        if entwurf is not None:
+            loesche_entwurf(db, entwurf.id)
+        vergiss_gmail(db, kennung)
+    if entwurf is not None:
+        belege.loesche_dateien(einstellungen(request).datenverzeichnis, [entwurf.datei])
+    log.info("Gmail: Übernahme zurückgesetzt%s", " (Entwurf gelöscht)" if entwurf else "")
+
+
+@router.post("/gmail/{kennung}/zuruecksetzen")
+async def gmail_zuruecksetzen(request: Request, db: Db, kennung: str) -> Response:
+    ansicht = await _ansicht(request)
+    setze_zurueck(request, db, kennung)
     return _zurueck(request, ansicht)
 
 

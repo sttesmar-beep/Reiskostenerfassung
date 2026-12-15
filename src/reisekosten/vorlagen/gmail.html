@@ -1,4 +1,14 @@
 {% extends "basis.html" %}
+{#- Übernommen: was daraus wurde, Zurücksetzen (bei offenem Entwurf wird er gelöscht; eine Woche bleibt) #}
+{% macro uebernommen(kennung, text, e) -%}
+<span class="gedaempft">✓ {{ text }}</span>
+{%- if e.entwurf_id %} <a href="{{ basis }}/entwuerfe/{{ e.entwurf_id }}{% if ansicht %}?ansicht={{ ansicht | urlencode }}{% endif %}">Entwurf öffnen</a>
+{%- elif e.aufenthalt_id %} → <a href="{{ basis }}/aufenthalte/{{ e.aufenthalt_id }}">zur Woche</a>{% endif %}
+<form method="post" action="{{ basis }}/gmail/{{ kennung }}/zuruecksetzen" class="inline"
+  data-rueckfrage="{% if e.entwurf_id %}Zurücksetzen? Der offene Entwurf wird gelöscht.{% elif e.aufenthalt_id %}Zurücksetzen? Der Beleg bleibt in der Woche – dort selbst löschen.{% else %}Zurücksetzen?{% endif %}">
+  <input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise">Zurücksetzen</button></form>
+{%- if e.aufenthalt_id %} <small class="gedaempft">(Beleg bleibt in der Woche)</small>{% endif %}
+{%- endmacro %}
 {% block inhalt %}
 <h1>Buchungen und Rechnungen aus Gmail</h1>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
@@ -38,16 +48,24 @@
       <strong class="name">{{ n.betreff or "(ohne Betreff)" }}</strong>
       <small class="gedaempft">{{ n.datum }} · {{ n.absender }}</small>
     </div>
+    {%- set v = vorschau.get(n.id) %}
+    {%- if v %}
+    <p class="vorschau">📅 <strong>{{ v.anreise | wochentag }} {{ v.anreise.strftime("%d.%m.") }}–{{ v.abreise | wochentag }} {{ v.abreise | datum }}</strong>
+      · KW {{ v.kw }} · {{ v.naechte }} {{ "Nacht" if v.naechte == 1 else "Nächte" }}{% if v.betrag %} · {{ v.betrag }}{% endif %}{% if v.storno %} · stornierbar bis {{ v.storno }}{% endif %}</p>
+    {%- if v.woche and not als_buchung %}
+    <p class="vorschau doppelt">⚠️ Woche <a href="{{ basis }}/aufenthalte/{{ v.woche.id }}">{{ v.woche.anreise | wochentag }} {{ v.woche.anreise | datum }} – {{ v.woche.abreise | wochentag }} {{ v.woche.abreise | datum }}</a> schon erfasst ({{ "gebucht" if v.woche.stand.value == "gebucht" else "abgerechnet" }}) – doppelt? Sonst „Zu Woche hinzufügen“.</p>
+    {%- endif %}
+    {%- endif %}
     <div class="zeile">
-      {% if als_buchung %}<span class="gedaempft">✓ als Buchung übernommen</span>
-      {% else %}<form method="post" action="{{ basis }}/gmail/{{ n.id }}/buchung" class="inline"><button type="submit">Als Buchung übernehmen</button></form>{% endif %}
+      {% if als_buchung %}{{ uebernommen(n.id ~ ":mail", "als Buchung übernommen", als_buchung) }}
+      {% else %}<form method="post" action="{{ basis }}/gmail/{{ n.id }}/buchung" class="inline"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit">Als Buchung übernehmen</button></form>{% endif %}
       {%- for a in n.anhaenge %}
-      {%- if gemerkt.get(a.id) %}<span class="gedaempft">✓ {{ a.name }} übernommen</span>
+      {%- if gemerkt.get(a.id) %}{{ uebernommen(a.id, a.name ~ " übernommen", gemerkt[a.id]) }}
       {%- else %}
-      <form method="post" action="{{ basis }}/gmail/{{ a.id }}/rechnung" class="inline"><button type="submit" class="leise" aria-label="{{ a.name }} als Rechnung übernehmen">Als Rechnung übernehmen: <span class="name">{{ a.name }}</span> <small>({{ (a.groesse / 1024) | round | int }} KB)</small></button></form>
+      <form method="post" action="{{ basis }}/gmail/{{ a.id }}/rechnung" class="inline"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise" aria-label="{{ a.name }} als Rechnung übernehmen">Als Rechnung übernehmen: <span class="name">{{ a.name }}</span> <small>({{ (a.groesse / 1024) | round | int }} KB)</small></button></form>
       {%- endif %}
       {%- endfor %}
-      <form method="post" action="{{ basis }}/gmail/{{ n.id }}/ignorieren" class="inline"><input type="hidden" name="name" value="{{ n.betreff }}"><input type="hidden" name="ansicht" value="{{ filter.adresse(filter.weiter) }}"><button type="submit" class="leise">Ausblenden</button></form>
+      <form method="post" action="{{ basis }}/gmail/{{ n.id }}/ignorieren" class="inline"><input type="hidden" name="name" value="{{ n.betreff }}"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise">Ausblenden</button></form>
     </div>
   </li>
   {%- endfor %}
@@ -70,7 +88,7 @@
   <ul>
   {%- for e in ignoriert %}
     <li>{{ e.name }} <small>({{ e.geaendert[:10] }})</small>
-      <form method="post" action="{{ basis }}/gmail/{{ e.id }}/wieder" class="inline"><input type="hidden" name="ansicht" value="{{ filter.adresse(filter.weiter) }}"><button type="submit" class="leise">Wieder anzeigen</button></form></li>
+      <form method="post" action="{{ basis }}/gmail/{{ e.id }}/wieder" class="inline"><input type="hidden" name="ansicht" value="{{ ansicht }}"><button type="submit" class="leise">Wieder anzeigen</button></form></li>
   {%- endfor %}
   </ul>
 </details>
