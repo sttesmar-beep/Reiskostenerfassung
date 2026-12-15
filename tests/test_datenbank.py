@@ -43,3 +43,21 @@ def test_bestehende_datenbank_v1_wird_angehoben(tmp_path: Path) -> None:
     assert db.execute("SELECT COUNT(*) FROM sitzung").fetchone()[0] == 1
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_migration_9_bahncard_gueltigkeit(
+    tmp_path: Path,
+) -> None:  # BC-04: vorhandene Karten bleiben ohne Angabe
+    from reisekosten.datenbank import SCHEMA_VERSIONEN, migriere, verbinde
+
+    db = verbinde(tmp_path)
+    for nummer, skript in enumerate(SCHEMA_VERSIONEN[:8], start=1):
+        db.executescript(f"BEGIN; {skript} PRAGMA user_version = {nummer}; COMMIT;")
+    db.execute(
+        "INSERT INTO bahncard (bezeichnung, zahlungsdatum, preis, versteuert) VALUES (?, ?, ?, ?)",
+        ("BahnCard 100", "2026-10-31", "4899.00", 1),
+    )
+    assert migriere(db) == 9
+    zeile = db.execute("SELECT gueltig_ab, gueltig_bis, preis FROM bahncard").fetchone()
+    db.close()
+    assert tuple(zeile) == (None, None, "4899.00")

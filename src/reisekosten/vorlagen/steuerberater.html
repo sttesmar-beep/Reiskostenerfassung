@@ -25,6 +25,7 @@
   {% endif %}
   <p><strong>Auswirkung:</strong> {{ f.auswirkung }}</p>
   {% if f.nachweise %}<p><strong>Nachweise:</strong></p><ul>{% for n in f.nachweise %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% if f.link %}<p class="kein-druck"><a href="{{ basis }}{{ f.link[0] }}">→ {{ f.link[1] }}</a></p>{% endif %}
   <p class="antwort">Antwort: ______________________________________________</p>
   {% endif %}
 </section>

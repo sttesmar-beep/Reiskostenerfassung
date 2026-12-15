@@ -98,6 +98,11 @@ def euro(wert: Decimal | None) -> str:
     return text_.replace(",", " ").replace(".", ",").replace(" ", ".") + " €"
 
 
+def prozent_de(wert: Decimal) -> str:
+    """Prozentwert mit einer Nachkommastelle und deutschem Komma (5,1 %)."""
+    return f"{wert:.1f}".replace(".", ",") + " %"
+
+
 def zahl_de(wert: Decimal | None) -> str:
     """Betrag ohne Einheit fürs Formular (1234,56)."""
     return "" if wert is None else f"{wert:.2f}".replace(".", ",")

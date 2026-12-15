@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from reisekosten.berechnung import Fahrtkostenvariante, Positionsart, Postenart
-from reisekosten.eingaben import datum_de, euro
+from reisekosten.eingaben import datum_de, euro, prozent_de
 from reisekosten.export import Jahresdaten
 from reisekosten.steuersaetze import saetze
 
@@ -27,6 +27,7 @@ class Vorlage:
 # Reihenfolge = Bedeutung (größte mögliche Auswirkung zuerst); deckt alle OFFENE_REGELN ab (Test)
 VORLAGEN = (
     Vorlage(("BC-01", "DHF-05"), "BahnCard 100 als eigener Aufwand und als tatsächliche Fahrtkosten"),
+    Vorlage(("BC-04",), "BahnCard: Amortisation im Kalenderjahr oder über die Gültigkeit?"),
     Vorlage(("AW-02",), "Bürotage: Zählt der Anreisetag als Arbeitstag am Beschäftigungsort?"),
     Vorlage(("UK-03",), "City Tax / Beherbergungsabgabe"),
     Vorlage(("UK-02",), "Hotelrechnung „inkl. Frühstück“ ohne Einzelbetrag"),
@@ -44,6 +45,7 @@ class Frage:
     auswirkung: str
     nachweise: tuple[str, ...] = ()
     betroffen: bool = True  # kommt im Jahr vor
+    link: tuple[str, str] | None = None  # (Pfad in der App, Text) – wo die Angaben gepflegt werden
 
 
 def _bahncard(d: Jahresdaten, v: Vorlage) -> Frage:
@@ -58,16 +60,18 @@ def _bahncard(d: Jahresdaten, v: Vorlage) -> Frage:
          f"{', versteuert' if k.versteuert else ', nicht als versteuert erfasst'})", euro(k.preis))
         for k in karten
     ]  # fmt: skip
-    prozent = str(d.bahncard.anteil_prozent).replace(".", ",")
+    prozent = prozent_de(d.bahncard.anteil_prozent)
     zahlen += [
         (f"Familienheimfahrten: {j.familienheimfahrten} × {j.familienheimfahrt_km} km (Pauschale)",
          euro(j.familienheimfahrten_betrag)),
         (f"Wege Unterkunft–Büro: {j.arbeitstage} Tage (Pauschale)", euro(j.arbeitswege_betrag)),
         ("Pauschalen zusammen", euro(j.fahrtkosten_pauschal)),
         (f"Vergleichspreise erfasst ({d.bahncard.fahrten_mit_preis} Fahrten, BC-03)",
-         f"{euro(d.bahncard.vergleichspreise)} = {prozent} % des Kartenpreises"),
+         f"{euro(d.bahncard.vergleichspreise)} = {prozent} des Kartenpreises"),
     ]  # fmt: skip
     mehr = j.bahncard_kosten - j.fahrtkosten_pauschal
+    erste = d.gueltigkeit.get(karten[0].id)
+    bis = f" (bis {datum_de(erste.bis)})" if erste else ""
     gewaehlt = g.fahrtkostenvariante == Fahrtkostenvariante.BAHNCARD
     return Frage(
         v.regeln,
@@ -80,7 +84,10 @@ def _bahncard(d: Jahresdaten, v: Vorlage) -> Frage:
         "Familienheimfahrten (und die Wege Unterkunft–Büro) statt der Entfernungspauschale (§ 9 Abs. 2 "
         "EStG)? "
         "Ganz, obwohl die Karte auch privat genutzt wird (FG Nürnberg 2017: voll, wenn sie sich beruflich "
-        "amortisiert), oder nur anteilig? Und in welches WISO-Feld?",
+        "amortisiert), oder nur anteilig? Und in welches WISO-Feld? "
+        f"Die Karte gilt über den Jahreswechsel hinaus{bis}: Darf ich sie trotzdem vollständig im "
+        "Zahlungsjahr ansetzen (§ 11 EStG) und im Folgejahr für die Fahrten wieder die Pauschalen – bzw. "
+        "die Folgekarte, wenn sie höher ist als die Pauschalen?",
         f"Angesetzt sind derzeit die {'BahnCard (gewählt unter Grunddaten)' if gewaehlt else 'Pauschalen'}; "
         "beides zusammen setzt die App nie an (BC-02).",
         tuple(zahlen),
@@ -93,6 +100,62 @@ def _bahncard(d: Jahresdaten, v: Vorlage) -> Frage:
             "Rechnung/Bestätigung der BahnCard 100",
             "Aufstellung der Fahrten mit Vergleichspreisen (Seite „BahnCard“)",
         ),
+    )
+
+
+def _bahncard_gueltigkeit(d: Jahresdaten, v: Vorlage) -> Frage:
+    karten = [k for k in d.karten if k.zahlungsdatum.year == d.jahr]
+    if not karten:
+        return Frage(
+            v.regeln, v.titel, "", "", (), f"Keine BahnCard mit Zahlung in {d.jahr} erfasst.", betroffen=False
+        )
+    jahr = d.bahncard
+    zahlen = [
+        (f"Kalenderjahr {d.jahr}: {jahr.fahrten_mit_preis} Fahrten mit Vergleichspreis (BC-03)",
+         f"{euro(jahr.vergleichspreise)} = {prozent_de(jahr.anteil_prozent)}"),
+    ]  # fmt: skip
+    gueltig = [d.gueltigkeit.get(k.id) for k in karten]
+    for k, a in zip(karten, gueltig, strict=True):
+        name = k.bezeichnung or "BahnCard"
+        if a is None:
+            zahlen.append((name, "Gültigkeit der Karte nicht erfasst"))
+        else:
+            zahlen.append(
+                (f"{name}: gültig {datum_de(a.von)} – {datum_de(a.bis)}, {a.fahrten_mit_preis} Fahrten mit "
+                 "Vergleichspreis",
+                 f"{euro(a.vergleichspreise)} = {prozent_de(a.anteil_prozent)}")
+            )  # fmt: skip
+    erfasst = [a for a in gueltig if a is not None]
+    if not erfasst:
+        auswirkung = "Erst „gültig ab“ der Karte erfassen, dann zeigt die App beide Betrachtungen."
+    elif all(a.amortisiert for a in erfasst) and not jahr.amortisiert:
+        auswirkung = (
+            "Über die Gültigkeit amortisiert, im Kalenderjahr nicht: Die Antwort entscheidet, ob die private "
+            "Mitnutzung unschädlich ist (voller Abzug) oder nur ein Anteil angesetzt werden darf."
+        )
+    elif jahr.amortisiert:
+        auswirkung = "Schon im Kalenderjahr amortisiert – die Frage dient nur der Absicherung."
+    else:
+        auswirkung = (
+            "In beiden Betrachtungen (noch) nicht amortisiert: Vergleichspreise aller Wochen erfassen; "
+            "sonst droht nur ein anteiliger Abzug der Karte."
+        )
+    return Frage(
+        v.regeln,
+        v.titel,
+        "Die Karte gilt nicht im Kalenderjahr, sondern ein Jahr ab dem ersten Geltungstag. Ist für die "
+        "Amortisation (FG Nürnberg 2017) das Kalenderjahr der Zahlung maßgeblich oder die Gültigkeitsdauer "
+        "(bzw. eine Prognose beim Erwerb)? Die Fahrten nach dem Jahreswechsel liegen im Folgejahr, die Karte "
+        "ist aber schon im Zahlungsjahr angesetzt.",
+        "Angesetzt wird die Karte im Zahlungsjahr; die Amortisation prüft die App im Kalenderjahr "
+        "(BC-03) und zeigt die Gültigkeit nur zum Vergleich (BC-04).",
+        tuple(zahlen),
+        auswirkung,
+        (
+            "BahnCard-Bestätigung mit Geltungszeitraum",
+            "Aufstellung der Fahrten mit Vergleichspreisen (Seite „BahnCard“)",
+        ),
+        link=("/bahncard", "Gültigkeit und Vergleichspreise auf der Seite „BahnCard“ pflegen"),
     )
 
 
@@ -199,6 +262,7 @@ def _mehrere_personen(d: Jahresdaten, v: Vorlage) -> Frage:
 
 _BAUER = {
     "BC-01": _bahncard,
+    "BC-04": _bahncard_gueltigkeit,
     "AW-02": _buerotage,
     "UK-03": _city_tax,
     "UK-02": _fruehstueck,

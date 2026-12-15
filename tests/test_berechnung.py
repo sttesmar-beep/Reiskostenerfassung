@@ -16,9 +16,11 @@ from reisekosten.berechnung import (
     Jahresauswertung,
     Positionsart,
     Postenart,
+    amortisation_ueber_gueltigkeit,
     berechne,
     dhf_verpflegungsende,
     plus_monate,
+    vergleiche_bahncard,
     werte_jahr_aus,
 )
 from tests.testdaten import zufall
@@ -297,3 +299,35 @@ def test_mehrere_personen_nur_hinweis() -> None:  # UK-04 ⚠️: Betrag bleibt,
     )
     assert any("UK-04" in h for h in e.hinweise[1])
     assert sum(p.betrag for p in e.posten if p.art == Postenart.UNTERKUNFT) == D("90.12")
+
+
+def test_bahncard_amortisation_ueber_gueltigkeit() -> None:  # BC-04 ⚠️ (Anzeige zusätzlich zu BC-03)
+    from reisekosten.berechnung import Stand
+
+    karte = BahnCard(date(2026, 10, 31), D("1000.00"), versteuert=True, gueltig_ab=date(2026, 9, 15))
+    assert karte.gueltigkeit == (date(2026, 9, 15), date(2027, 9, 14))  # leer = ein Jahr
+    wochen = [
+        aufenthalt("2026-09-08T07:00", "2026-09-10T18:00", 1, vergleichspreis=D("900")),  # vor Gültigkeit
+        aufenthalt("2026-09-15T07:00", "2026-09-17T18:00", 2, vergleichspreis=D("300")),  # erster Tag
+        aufenthalt("2027-03-09T07:00", "2027-03-11T18:00", 3, vergleichspreis=D("400")),  # Folgejahr
+        aufenthalt("2027-09-14T07:00", "2027-09-14T18:00", 4),  # letzter Tag, ohne Preis
+        aufenthalt("2027-09-14T07:00", "2027-09-16T18:00", 5, vergleichspreis=D("900")),  # Rückfahrt danach
+        aufenthalt("2027-06-08T07:00", "2027-06-10T18:00", 6, vergleichspreis=D("900"), stand=Stand.GEBUCHT),
+    ]
+    a = amortisation_ueber_gueltigkeit(wochen, karte)
+    assert a is not None
+    assert (a.von, a.bis, a.kartenpreis) == (date(2026, 9, 15), date(2027, 9, 14), D("1000.00"))
+    assert (a.vergleichspreise, a.fahrten_mit_preis, a.fahrten_ohne_preis) == (D("700"), 2, 1)
+    assert (a.anteil_prozent, a.amortisiert) == (D("70.0"), False)
+    # Kalenderjahr 2026 (BC-03) sieht nur die Woche im September
+    assert vergleiche_bahncard(wochen, (karte,), 2026).vergleichspreise == D("1200")
+    # ohne „gültig ab“ keine Rechnung; „gültig bis“ von Hand (z. B. gekündigtes Abo)
+    assert amortisation_ueber_gueltigkeit(wochen, BahnCard(date(2026, 10, 31), D("1000"), True)) is None
+    kurz = BahnCard(
+        date(2026, 10, 31), D("600"), True, gueltig_ab=date(2026, 9, 1), gueltig_bis=date(2026, 12, 31)
+    )
+    b = amortisation_ueber_gueltigkeit(wochen, kurz)
+    assert b is not None and (b.vergleichspreise, b.amortisiert) == (D("1200"), True)
+    # 29. Februar: ein Jahr später gibt es den Tag nicht
+    schalt = BahnCard(date(2028, 3, 1), D("1"), True, gueltig_ab=date(2028, 2, 29))
+    assert schalt.gueltigkeit == (date(2028, 2, 29), date(2029, 2, 27))

@@ -209,17 +209,43 @@ def liste_bahncards(db: sqlite3.Connection) -> tuple[BahnCard, ...]:
             versteuert=bool(z["versteuert"]),
             id=z["id"],
             bezeichnung=z["bezeichnung"],
+            gueltig_ab=_datum_oder_none(z["gueltig_ab"]),
+            gueltig_bis=_datum_oder_none(z["gueltig_bis"]),
         )
         for z in zeilen
     )
 
 
+def _datum_oder_none(wert: str | None) -> date | None:
+    return date.fromisoformat(wert) if wert else None
+
+
+def _iso_oder_none(wert: date | None) -> str | None:
+    return wert.isoformat() if wert else None
+
+
 def lege_bahncard_an(db: sqlite3.Connection, b: BahnCard) -> int:
     cur = db.execute(
-        "INSERT INTO bahncard (bezeichnung, zahlungsdatum, preis, versteuert) VALUES (?, ?, ?, ?)",
-        (b.bezeichnung, b.zahlungsdatum.isoformat(), str(b.preis), int(b.versteuert)),
+        "INSERT INTO bahncard (bezeichnung, zahlungsdatum, preis, versteuert, gueltig_ab, gueltig_bis)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            b.bezeichnung,
+            b.zahlungsdatum.isoformat(),
+            str(b.preis),
+            int(b.versteuert),
+            _iso_oder_none(b.gueltig_ab),
+            _iso_oder_none(b.gueltig_bis),
+        ),
     )
     return int(cur.lastrowid or 0)
+
+
+def setze_bahncard_gueltigkeit(db: sqlite3.Connection, bahncard_id: int, ab: date, bis: date | None) -> bool:
+    cur = db.execute(
+        "UPDATE bahncard SET gueltig_ab = ?, gueltig_bis = ? WHERE id = ?",
+        (ab.isoformat(), _iso_oder_none(bis), bahncard_id),
+    )
+    return cur.rowcount == 1
 
 
 def loesche_bahncard(db: sqlite3.Connection, bahncard_id: int) -> list[str]:

@@ -42,6 +42,7 @@ from reisekosten.berechnung import (
     Positionsart,
     Stand,
     abgerechnet,
+    amortisation_ueber_gueltigkeit,
     berechne,
     dhf_verpflegungsende,
     kostenuebersicht,
@@ -77,6 +78,7 @@ from reisekosten.speicher import (
     loesche_position,
     loesche_positionen_von,
     nimm_bestaetigung_zurueck,
+    setze_bahncard_gueltigkeit,
     setze_stand,
     speichere_aufenthalt,
     speichere_grunddaten,
@@ -955,6 +957,7 @@ def _bahncard_seite(
         "BahnCard",
         status,
         karten=karten,
+        gueltigkeit={k.id: amortisation_ueber_gueltigkeit(alle, k) for k in karten},
         werte=werte,
         fehler=fehler,
         vergleiche=vergleiche,
@@ -963,7 +966,25 @@ def _bahncard_seite(
     )
 
 
-_LEERE_KARTE = {"bezeichnung": "BahnCard 100", "zahlungsdatum": "", "preis": "", "versteuert": "1"}
+_LEERE_KARTE = {
+    "bezeichnung": "BahnCard 100",
+    "zahlungsdatum": "",
+    "preis": "",
+    "versteuert": "1",
+    "gueltig_ab": "",
+    "gueltig_bis": "",
+}
+
+
+def _gueltigkeit(werte: dict[str, str]) -> tuple[date | None, date | None]:
+    """BC-04: „gültig ab“ optional; „gültig bis“ leer = ein Jahr, sonst nicht vor „gültig ab“."""
+    ab = eingaben.datum(werte.get("gueltig_ab", ""), "Gültig ab")
+    bis = eingaben.datum(werte.get("gueltig_bis", ""), "Gültig bis")
+    if bis is not None and ab is None:
+        raise Ungueltig("Gültig bis: bitte auch „gültig ab“ angeben.")
+    if ab is not None and bis is not None and bis < ab:
+        raise Ungueltig("Gültig bis: liegt vor „gültig ab“.")
+    return ab, bis
 
 
 @router.get("/bahncard")
@@ -979,6 +1000,7 @@ async def bahncard_anlegen(request: Request, db: Db) -> Response:
         datum = eingaben.datum(werte["zahlungsdatum"], "Zahlungsdatum")
         if datum is None:
             raise Ungueltig("Zahlungsdatum: bitte angeben.")
+        ab, bis = _gueltigkeit(werte)
         lege_bahncard_an(
             db,
             BahnCard(
@@ -986,10 +1008,29 @@ async def bahncard_anlegen(request: Request, db: Db) -> Response:
                 preis=eingaben.pflichtbetrag(werte["preis"], "Preis"),
                 versteuert=werte["versteuert"] == "1",
                 bezeichnung=eingaben.text(werte["bezeichnung"], "Bezeichnung", 100),
+                gueltig_ab=ab,
+                gueltig_bis=bis,
             ),
         )
     except Ungueltig as fehler:
         return _bahncard_seite(request, db, werte, str(fehler), 400)
+    return _weiter(request, "/bahncard")
+
+
+@router.post("/bahncard/{bahncard_id}/gueltigkeit")
+async def bahncard_gueltigkeit(request: Request, db: Db, bahncard_id: int) -> Response:
+    form = await _formular(request)
+    werte = {k: _feld(form, k) for k in ("gueltig_ab", "gueltig_bis")}
+    try:
+        ab, bis = _gueltigkeit(werte)
+        if ab is None:
+            raise Ungueltig("Gültig ab: bitte angeben.")
+    except Ungueltig as fehler:
+        if not any(k.id == bahncard_id for k in liste_bahncards(db)):
+            return _nicht_gefunden(request)
+        return _bahncard_seite(request, db, dict(_LEERE_KARTE), str(fehler), 400)
+    if not setze_bahncard_gueltigkeit(db, bahncard_id, ab, bis):
+        return _nicht_gefunden(request)
     return _weiter(request, "/bahncard")
 
 
@@ -1039,6 +1080,7 @@ def _jahresdaten(db: Db, jahr: int, heute: date) -> export.Jahresdaten | str:
         bahncard=vergleiche_bahncard(alle, karten, jahr),
         belege=liste_belege(db),
         karten=karten,
+        gueltigkeit={k.id: amortisation_ueber_gueltigkeit(alle, k) for k in karten},
         pruefhinweise=(
             *pruefungen.hinweise_fuer_jahr(alle, g.dhf_beginn, jahr, heute, bestaetigte_wochen(db)),
             *pruefungen.weitere_hinweise(alle, g, karten, jahr, heute, auswertung),

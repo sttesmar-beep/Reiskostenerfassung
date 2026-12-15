@@ -170,6 +170,11 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
     CREATE INDEX gmail_anhang_entwurf ON gmail_anhang(entwurf_id);
     CREATE INDEX gmail_anhang_beleg ON gmail_anhang(beleg_id);
     """,
+    # 9: Gültigkeit der BahnCard (BC-04) – vorhandene Karten bleiben leer, Nutzer trägt nach
+    """
+    ALTER TABLE bahncard ADD COLUMN gueltig_ab TEXT;
+    ALTER TABLE bahncard ADD COLUMN gueltig_bis TEXT;
+    """,
 )
 
 

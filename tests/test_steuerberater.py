@@ -121,3 +121,21 @@ def test_prozent_mit_komma(c: TestClient) -> None:
     _bestand(c)
     bahn = _abschnitt(c.get("/jahr/2026/steuerberater").text, "BC-01")
     assert "0,0 % des Kartenpreises" in bahn
+
+
+def test_bahncard_wechsel_und_gueltigkeit(c: TestClient) -> None:  # BC-01, DHF-05, BC-04
+    _bestand(c)
+    _woche(c, "2027-03-09T07:00", "2027-03-11T18:00", vergleichspreis="250,00", stand="abgerechnet")
+    text = c.get("/jahr/2026/steuerberater").text
+    bahn = _abschnitt(text, "BC-01")
+    assert "§ 11 EStG" in bahn and "Folgejahr" in bahn  # Wechsel Karte → Pauschalen
+    gueltig = _abschnitt(text, "BC-04")
+    assert "Gültigkeit der Karte nicht erfasst" in gueltig
+    assert 'href="/reisekosten/bahncard"' in gueltig
+    assert c.post("/bahncard/1/gueltigkeit", data={"gueltig_ab": "2026-09-15"}).status_code == 303
+    gueltig = _abschnitt(c.get("/jahr/2026/steuerberater").text, "BC-04")
+    assert "15.09.2026 – 14.09.2027" in gueltig
+    assert "0,00 € = 0,0 %" in gueltig  # Kalenderjahr 2026: keine Vergleichspreise
+    assert "250,00 € = 5,1 %" in gueltig  # über die Gültigkeit: Woche im März 2027 zählt mit
+    assert "Kommt" not in gueltig and "nicht erfasst" not in gueltig
+    assert "Keine BahnCard mit Zahlung in 2027" in _abschnitt(c.get("/jahr/2027/steuerberater").text, "BC-04")

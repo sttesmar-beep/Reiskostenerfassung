@@ -59,6 +59,7 @@ Erscheinen des BMF-Schreibens erneut prüfen (docs/betrieb.md, „Jährlich: Ste
 | BC-01 | Vom Arbeitgeber gestellte, voll versteuerte BahnCard 100 gilt als eigener Aufwand und ist beruflich ansetzbar | 4.899 € | ⚠️ | [10], [11] |
 | BC-02 | Kein Doppelansatz: BahnCard-Kosten und Pauschalen für dieselben Fahrten nicht zusammen; App zeigt beide Varianten, Auswahl durch den Nutzer | – | – (fachlich) | – |
 | BC-03 | Selbst gekaufte BahnCard 100: voll absetzbar im Zahlungsjahr, wenn sich die Karte beruflich amortisiert; private Nutzung dann unerheblich | – | ✅ | [12], [13] |
+| BC-04 | Amortisation zusätzlich über die Gültigkeit der Karte (z. B. 15.09.–14.09. des Folgejahres; Wochen mit Rückfahrt in der Gültigkeit) – nur Anzeige neben BC-03; angesetzt wird die Karte unverändert im Zahlungsjahr (§ 11 EStG). Welcher Zeitraum zählt, ist offen | – | ⚠️ | – (offene Frage, Steuerberater) |
 
 ## Dienstreise (derzeit nicht genutzt)
 | ID | Regel | Wert 2026 | Status | Quelle |

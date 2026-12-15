@@ -8,7 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from reisekosten.berechnung import (
     Fahrtkostenvariante,
     Grunddaten,
     Jahresauswertung,
+    KartenAmortisation,
     Postenart,
 )
 from reisekosten.eingaben import datum_de, euro
@@ -48,6 +49,7 @@ OFFENE_REGELN = {
     "UK-04": "Zimmer für mehrere Personen: nur Einzelzimmerkosten",
     "AW-02": "Bürotage ab dem Tag nach der Anreise",
     "BC-01": "Gestellte, voll versteuerte BahnCard 100 als eigener Aufwand",
+    "BC-04": "Amortisation der BahnCard über die Gültigkeit statt im Kalenderjahr",
 }
 
 
@@ -62,6 +64,8 @@ class Jahresdaten:
     belege: list[Beleg]
     karten: tuple[BahnCard, ...]
     pruefhinweise: tuple[str, ...] = ()  # Überschneidungen, fehlende Wochen (pruefungen.py)
+    # BC-04: je Karte (id) die Amortisation über ihre Gültigkeit, None = Gültigkeit nicht erfasst
+    gueltigkeit: dict[int, KartenAmortisation | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

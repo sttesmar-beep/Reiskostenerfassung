@@ -106,6 +106,16 @@ class BahnCard:
     versteuert: bool
     id: int = 0
     bezeichnung: str = ""
+    gueltig_ab: date | None = None
+    gueltig_bis: date | None = None  # leer = ein Jahr ab gueltig_ab
+
+    @property
+    def gueltigkeit(self) -> tuple[date, date] | None:
+        """Erster und letzter Gültigkeitstag; None, wenn „gültig ab“ nicht erfasst ist."""
+        if self.gueltig_ab is None:
+            return None
+        bis = self.gueltig_bis or plus_monate(self.gueltig_ab, 12) - timedelta(days=1)
+        return self.gueltig_ab, bis
 
 
 @dataclass(frozen=True)
@@ -414,10 +424,9 @@ def _monate(posten: list[Posten], unterkunft_gekappt: dict[int, Decimal]) -> tup
 
 
 @dataclass(frozen=True)
-class BahnCardVergleich:
-    """BC-03: Amortisation – Summe der erfassten Vergleichspreise gegen den Kartenpreis des Jahres."""
+class _Amortisation:
+    """Summe der erfassten Vergleichspreise (Flexpreis hin + zurück) gegen den Kartenpreis."""
 
-    jahr: int
     kartenpreis: Decimal
     vergleichspreise: Decimal
     fahrten_mit_preis: int
@@ -434,17 +443,60 @@ class BahnCardVergleich:
         return (self.vergleichspreise * 100 / self.kartenpreis).quantize(Decimal("0.1"))
 
 
+def _amortisation_werte(wochen: list[Aufenthalt]) -> tuple[Decimal, int, int]:
+    mit = [a.vergleichspreis for a in wochen if a.vergleichspreis is not None]
+    return sum(mit, NULL), len(mit), len(wochen) - len(mit)
+
+
+@dataclass(frozen=True)
+class BahnCardVergleich(_Amortisation):
+    """BC-03: Amortisation im Kalenderjahr – Vergleichspreise der Wochen mit Abreise im Jahr gegen die im
+    Jahr bezahlten Karten."""
+
+    jahr: int
+
+
 def vergleiche_bahncard(
     aufenthalte: list[Aufenthalt], bahncards: tuple[BahnCard, ...], jahr: int
 ) -> BahnCardVergleich:
-    im_jahr = [a for a in abgerechnet(aufenthalte) if a.abreise.year == jahr]
-    mit = [a.vergleichspreis for a in im_jahr if a.vergleichspreis is not None]
+    summe, mit, ohne = _amortisation_werte([a for a in abgerechnet(aufenthalte) if a.abreise.year == jahr])
     return BahnCardVergleich(
         jahr=jahr,
         kartenpreis=sum((b.preis for b in bahncards if b.zahlungsdatum.year == jahr), NULL),
-        vergleichspreise=sum(mit, NULL),
-        fahrten_mit_preis=len(mit),
-        fahrten_ohne_preis=len(im_jahr) - len(mit),
+        vergleichspreise=summe,
+        fahrten_mit_preis=mit,
+        fahrten_ohne_preis=ohne,
+    )
+
+
+@dataclass(frozen=True)
+class KartenAmortisation(_Amortisation):
+    """BC-04 ⚠️: Amortisation über die Gültigkeit einer Karte (Wochen mit Abreise im Gültigkeitszeitraum),
+    nur zur Anzeige neben BC-03 – angesetzt wird die Karte unverändert im Zahlungsjahr."""
+
+    karte: BahnCard
+    von: date
+    bis: date
+
+
+def amortisation_ueber_gueltigkeit(
+    aufenthalte: list[Aufenthalt], karte: BahnCard
+) -> KartenAmortisation | None:
+    zeitraum = karte.gueltigkeit
+    if zeitraum is None:
+        return None
+    von, bis = zeitraum
+    summe, mit, ohne = _amortisation_werte(
+        [a for a in abgerechnet(aufenthalte) if von <= a.abreise.date() <= bis]
+    )
+    return KartenAmortisation(
+        karte=karte,
+        von=von,
+        bis=bis,
+        kartenpreis=karte.preis,
+        vergleichspreise=summe,
+        fahrten_mit_preis=mit,
+        fahrten_ohne_preis=ohne,
     )
 
 

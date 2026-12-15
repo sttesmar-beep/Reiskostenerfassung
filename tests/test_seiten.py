@@ -102,7 +102,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 58  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 59  # neue Route? Hier bewusst erhöhen.
     # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
     assert [
         (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)
@@ -333,7 +333,8 @@ def test_bahncard_variante(c: TestClient) -> None:
     assert c.post("/bahncard", data=karte).status_code == 303
     seite = c.get("/bahncard").text
     assert "4.899,00 €" in seite
-    assert "⚠️ 5.1 %" in seite  # 250 von 4.899 € (BC-03)
+    assert "⚠️ 5,1 %" in seite  # 250 von 4.899 € (BC-03), deutsches Komma
+    assert "5.1 %" not in seite
     pauschal = c.get("/jahr/2026").text
     assert "BahnCard statt Pauschalen" not in pauschal
     _grunddaten(c, fahrtkostenvariante="bahncard")
@@ -610,3 +611,39 @@ def test_planung_blaettern(c: TestClient) -> None:
     )
     boese = c.post("/wochen/2027-06-14/bestaetigen", data={"zurueck": "planung", "ab": "//boese.example"})
     assert boese.headers["location"] == "/reisekosten/planung?ansicht=liste&monate=6#w-2027-06-14"
+
+
+def test_bahncard_gueltigkeit(c: TestClient) -> None:  # BC-04
+    _grunddaten(c)
+    _woche(c, vergleichspreis="250,00")
+    karte = {
+        "bezeichnung": "BahnCard 100",
+        "zahlungsdatum": "2026-10-31",
+        "preis": "4.899,00",
+        "versteuert": "1",
+    }
+    assert c.post("/bahncard", data=karte | {"gueltig_ab": "2026-09-15"}).status_code == 303
+    seite = c.get("/bahncard").text
+    assert "15.09.2026 – 14.09.2027" in seite
+    assert "Amortisation über die Gültigkeit" in seite
+    # ohne „gültig ab“: Hinweis, nachträglich setzen
+    assert c.post("/bahncard", data=karte).status_code == 303
+    assert "Gültigkeit nicht erfasst" in c.get("/bahncard").text
+    assert (
+        c.post("/bahncard/2/gueltigkeit", data={"gueltig_ab": "2026-10-01", "gueltig_bis": ""}).status_code
+        == 303
+    )
+    seite = c.get("/bahncard").text
+    assert "01.10.2026 – 30.09.2027" in seite and "Gültigkeit nicht erfasst" not in seite
+    # Fehler: bis vor ab, unbekannte Karte, kaputtes Datum
+    falsch = {"gueltig_ab": "2026-10-01", "gueltig_bis": "2026-09-30"}
+    antwort = c.post("/bahncard/2/gueltigkeit", data=falsch)
+    assert antwort.status_code == 400 and "vor" in antwort.text
+    assert c.post("/bahncard/99/gueltigkeit", data={"gueltig_ab": "2026-10-01"}).status_code == 404
+    assert c.post("/bahncard/2/gueltigkeit", data={"gueltig_ab": "31.02.2026"}).status_code == 400
+    assert (
+        c.post(
+            "/bahncard", data=karte | {"gueltig_ab": "2026-09-15", "gueltig_bis": "2026-01-01"}
+        ).status_code
+        == 400
+    )
