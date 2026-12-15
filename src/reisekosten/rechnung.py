@@ -5,6 +5,7 @@ Das Auslesen arbeitet auf reinem Text: aus dem PDF (pypdf) oder, bei Fotos und S
 Texterkennung (texterkennung.py).
 Einordnung der Positionen nach docs/steuerregeln.md: Frühstück nicht absetzbar (UK-01),
 „inkl. Frühstück“ (UK-02), City Tax zur Unterkunft (UK-03), mehrere Personen (UK-04).
+Buchungsbestätigungen von Booking.com (Mailtext) haben einen eigenen Aufbau und einen eigenen Leser.
 """
 
 from __future__ import annotations
@@ -124,6 +125,7 @@ class Vorschlag:
     gesamt: Decimal | None = None
     positionen: list[Position] = field(default_factory=list)
     hinweise: list[str] = field(default_factory=list)
+    notiz: str = ""  # Vorschlag für die Notiz der Woche (z. B. Buchungsnummer, Stornofrist)
 
     @property
     def naechte(self) -> int | None:
@@ -261,6 +263,8 @@ def _zeitraum(text: str) -> tuple[date, date] | None:
 
 
 def lies_rechnung(text: str, *, texterkennung: bool = False) -> Vorschlag:
+    if _ist_booking(text):
+        return _lies_booking(text)
     v = Vorschlag()
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     if not zeilen:
@@ -409,3 +413,154 @@ def _zusammenfassen(positionen: list[Position]) -> list[Position]:
         for a in Positionsart
         if a in summen
     ]
+
+
+# --- Buchungsbestätigung von Booking.com ---------------------------------------------------------
+_MONATE = {
+    name: nr
+    for nr, namen in enumerate(
+        (
+            ("januar", "jan"),
+            ("februar", "feb"),
+            ("märz", "maerz", "mär", "mrz"),
+            ("april", "apr"),
+            ("mai",),
+            ("juni", "jun"),
+            ("juli", "jul"),
+            ("august", "aug"),
+            ("september", "sep", "sept"),
+            ("oktober", "okt"),
+            ("november", "nov"),
+            ("dezember", "dez"),
+        ),
+        start=1,
+    )
+    for name in namen
+}
+_DATUM_WORT = r"(\d{1,2})\.\s*([A-Za-zäÄ]{3,9})\.?\s+(\d{4})"
+_B_ANREISE = re.compile(r"\banreise\s+(?:[A-Za-z]+\.?,\s*)?" + _DATUM_WORT, re.I)
+_B_ABREISE = re.compile(r"\babreise\s+(?:[A-Za-z]+\.?,\s*)?" + _DATUM_WORT, re.I)
+_B_HOTEL = re.compile(r"die unterkunft\s+(.+?)\s+erwartet sie", re.I | re.S)
+_B_NUMMER = re.compile(r"bestätigungsnummer:?\s*(\d[\d.]{5,20}\d)", re.I)
+_B_STORNO = re.compile(r"bis um (\d{1,2}:\d{2}) uhr am " + _DATUM_WORT + r".{0,40}?kostenfrei", re.I | re.S)
+_B_PERSONEN = re.compile(r"gebucht für\s+(\d{1,2})\s+erwachsene", re.I)
+_B_EURO = re.compile(
+    r"^(?:€\s*(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:,\d{2})?)|"
+    r"(\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\d+(?:,\d{2})?)\s*€)$"
+)
+_B_INKL_FRUEHSTUECK = re.compile(
+    r"frühstück\s+(?:ist\s+)?(?:im preis\s+)?(?:inbegriffen|inklusive|enthalten)", re.I
+)
+_B_FRUEHSTUECK_EXTRA = re.compile(r"frühstück kostet", re.I)
+
+
+def _ist_booking(text: str) -> bool:
+    return "booking.com" in text.casefold() and "buchungsinformationen" in text.casefold()
+
+
+def _datum_wort(tag: str, monat: str, jahr: str) -> date | None:
+    nr = _MONATE.get(monat.casefold())
+    return _datum(tag, str(nr), jahr, None) if nr else None
+
+
+def _euro(zeile: str) -> Decimal | None:
+    t = _B_EURO.match(zeile.strip())
+    if not t:
+        return None
+    zahl = t.group(1) or t.group(2)
+    return Decimal(zahl.replace(".", "").replace(",", ".")).quantize(Decimal("0.01"))
+
+
+def _preisangaben(zeilen: list[str]) -> list[tuple[str, Decimal]]:
+    """Paare (Bezeichnung, Betrag) aus dem Block „Preisangaben“ bis „Gesamtpreis“ (einschließlich)."""
+    try:
+        start = next(i for i, z in enumerate(zeilen) if z.casefold() == "preisangaben")
+    except StopIteration:
+        return []
+    paare: list[tuple[str, Decimal]] = []
+    bezeichnung = ""
+    for z in zeilen[start + 1 : start + 40]:
+        if set(z) <= {"_", "-", " "}:
+            continue
+        betrag = _euro(z)
+        if betrag is None:
+            if z.casefold().startswith("zahlungsinformationen"):
+                break
+            bezeichnung = z
+            continue
+        if bezeichnung:
+            paare.append((bezeichnung, betrag))
+            if bezeichnung.casefold().startswith("gesamtpreis"):
+                break
+            bezeichnung = ""
+    return paare
+
+
+def _lies_booking(text: str) -> Vorschlag:
+    v = Vorschlag()
+    zeilen = [z.strip() for z in text.splitlines() if z.strip()]
+    if h := _B_HOTEL.search(text):
+        v.hotel = " ".join(h.group(1).split())[:100]
+    an, ab = _B_ANREISE.search(text), _B_ABREISE.search(text)
+    if an and ab:
+        v.anreise, v.abreise = _datum_wort(*an.groups()), _datum_wort(*ab.groups())
+        if not v.anreise or not v.abreise or v.abreise <= v.anreise:
+            v.anreise = v.abreise = None
+    if p := _B_PERSONEN.search(text):
+        v.personen = int(p.group(1))
+    inkl = bool(_B_INKL_FRUEHSTUECK.search(text))
+
+    zimmer: list[tuple[str, Decimal]] = []
+    mwst = city = Decimal("0.00")
+    for bezeichnung, betrag in _preisangaben(zeilen):
+        klein = bezeichnung.casefold()
+        if klein.startswith("gesamtpreis"):
+            v.gesamt = betrag
+        elif "mehrwertsteuer" in klein or klein.startswith("mwst"):
+            mwst += betrag
+        elif _art(bezeichnung) == Positionsart.CITY_TAX:
+            city += betrag
+        else:
+            zimmer.append((bezeichnung, betrag))
+    uebernachtung = sum((b for _, b in zimmer), Decimal("0.00"))
+    # Mehrwertsteuer wird mal zusätzlich, mal „inbegriffen“ ausgewiesen: der Gesamtpreis entscheidet
+    if mwst and v.gesamt is not None and uebernachtung + mwst + city == v.gesamt:
+        uebernachtung += mwst
+    if uebernachtung:
+        art = Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK if inkl else Positionsart.UEBERNACHTUNG
+        naechte = (v.naechte or 0) if inkl else 0
+        text_zeile = " + ".join(f"{b} {_de(x)} €" for b, x in zimmer)
+        v.positionen.append(Position(art, uebernachtung, naechte, f"Booking.com: {text_zeile}"[:120]))
+    if city:
+        v.positionen.append(
+            Position(Positionsart.CITY_TAX, city, 0, f"Booking.com: Übernachtungssteuer {_de(city)} €")
+        )
+
+    teile = ["Booking.com"]
+    if n := _B_NUMMER.search(text):
+        teile[0] = f"Booking.com {n.group(1)}"
+    if s := _B_STORNO.search(text):
+        frist = _datum_wort(s.group(2), s.group(3), s.group(4))
+        if frist:
+            teile.append(f"kostenlos stornierbar bis {frist:%d.%m.%Y} {s.group(1)}")
+    v.notiz = " – ".join(teile)
+
+    v.hinweise.append(
+        "Buchungsbestätigung, keine Rechnung: Beträge sind vorläufig – die Hotelrechnung später an diese "
+        "Woche hängen und die Beträge abgleichen."
+    )
+    if _B_FRUEHSTUECK_EXTRA.search(text) and not inkl:
+        v.hinweise.append("Frühstück nicht im Preis enthalten.")
+    if city:
+        v.hinweise.append(f"Übernachtungssteuer {_de(city)} € wird vor Ort bezahlt – Quittung aufheben.")
+    if not v.positionen:
+        v.hinweise.append("Keine Kostenpositionen erkannt – bitte von Hand erfassen.")
+    elif v.gesamt is not None and v.summe != v.gesamt:
+        v.hinweise.append(
+            f"Erkannte Positionen ergeben {_de(v.summe)} €, Gesamtpreis {_de(v.gesamt)} € – bitte prüfen."
+        )
+    if v.personen and v.personen > 1:
+        v.hinweise.append(f"Buchung für {v.personen} Personen – nur Einzelzimmerkosten ansetzen (UK-04).")
+    if not (v.anreise and v.abreise):
+        v.hinweise.append("An- und Abreisedatum nicht erkannt.")
+    return v

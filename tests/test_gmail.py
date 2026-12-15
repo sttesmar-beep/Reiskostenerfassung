@@ -14,11 +14,12 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from reisekosten import belege, gmail, system_routen
+from reisekosten import belege, gmail, rechnung, system_routen
 from reisekosten.app import erstelle_app, innere_app
 from reisekosten.datenbank import verbinde
 from reisekosten.einstellungen import lade_einstellungen
@@ -39,6 +40,14 @@ CLIENT = {
     }
 }
 PDF = rechnungen.pdf_mit_text(rechnungen.DESIGN.splitlines())
+BOOKING_MAIL = (
+    rechnungen.BOOKING + "\nBuchung verwalten: https://secure.booking.example/manage?token=geheim123\n"
+)
+HTML_MAIL = (
+    "<html><head><style>p{color:red}</style><title>x</title></head><body><table><tr><td>Anreise</td>"
+    "<td>9.&nbsp;März</td></tr></table><p>Hotel &amp; Söhne</p><script>alert(1)</script>"
+    "<a href='https://x.example/?t=1'>Link</a> www.beispiel.example/abc</body></html>"
+)
 DAUER = "dauer-1"  # Dauer-Token im Nachbau (kein echtes Geheimnis)
 GEMEIN = "<script>alert('x')</script> Buchung \"Zur Post\" 100% _; Ü"
 
@@ -91,10 +100,28 @@ def _nachrichten() -> dict[str, dict[str, object]]:
                 "parts": [_teil("1", "foto.png", "image/png", size=8, data=_b64(b"MZ kein Bild"))],
             },
         },
-        "0000eeee3333ffff": {  # ohne Anhang: wird nicht angezeigt
+        "0000eeee3333ffff": {  # Buchungsbestätigung ohne Anhang: Text- und HTML-Teil
             "id": "0000eeee3333ffff",
             "internalDate": "1765000000000",
-            "payload": {"partId": "", "mimeType": "text/plain", "headers": [], "body": {"size": 1}},
+            "payload": {
+                "partId": "",
+                "mimeType": "multipart/alternative",
+                "headers": [{"name": "Subject", "value": "🛄 Danke! Ihre Buchung ist bestätigt"}],
+                "parts": [
+                    _teil("0", "", "text/plain", size=1, data=_b64(BOOKING_MAIL.encode())),
+                    _teil("1", "", "text/html", size=1, data=_b64(b"<p>nur HTML</p>")),
+                ],
+            },
+        },
+        "0000ffff4444aaaa": {  # nur HTML, Text in einem großen Teil (attachmentId)
+            "id": "0000ffff4444aaaa",
+            "internalDate": "1765000000000",
+            "payload": {
+                "partId": "",
+                "mimeType": "text/html",
+                "headers": [{"name": "Subject", "value": "Reservierung"}],
+                "body": {"size": 1, "attachmentId": "att-html"},
+            },
         },
     }
 
@@ -104,7 +131,9 @@ class NachgebautesGmail:
     """Antwortet wie Google (Token, Profil, Suche, Nachrichten, Anhänge, Widerruf) – als (Status, Inhalt)."""
 
     nachrichten: dict[str, dict[str, object]] = field(default_factory=_nachrichten)
-    anhaenge: dict[str, bytes] = field(default_factory=lambda: {"att-1": PDF, "att-3": PDF})
+    anhaenge: dict[str, bytes] = field(
+        default_factory=lambda: {"att-1": PDF, "att-3": PDF, "att-html": HTML_MAIL.encode()}
+    )
     gesperrt: bool = False  # Dauer-Token widerrufen
     ohne_refresh: bool = False
     bereich: str = gmail.BEREICH
@@ -170,6 +199,10 @@ class NachgebautesGmail:
                 {"error": "invalid_grant", "error_description": "Token has been expired"}
             ).encode()
         return 200, json.dumps({"access_token": "zugang-1", "expires_in": 3599}).encode()
+
+
+def rechnungen_text(pfad: Path) -> str:
+    return rechnung.text_aus_pdf(pfad.read_bytes())
 
 
 def _gmail(google: NachgebautesGmail) -> Gmail:
@@ -243,7 +276,13 @@ def test_suche_findet_anhaenge_in_verschachtelten_teilen() -> None:
     google = NachgebautesGmail()
     g = _gmail(google)
     nachrichten = g.suche("has:attachment")
-    assert [n.id for n in nachrichten] == ["0000aaaa1111bbbb", "0000cccc2222dddd"]  # ohne Anhang weg
+    assert [n.id for n in nachrichten] == [
+        "0000aaaa1111bbbb",
+        "0000cccc2222dddd",
+        "0000eeee3333ffff",  # auch ohne Anhang (Buchungsbestätigung)
+        "0000ffff4444aaaa",
+    ]
+    assert nachrichten[2].anhaenge == () and nachrichten[2].betreff.endswith("Ihre Buchung ist bestätigt")
     erste = nachrichten[0]
     assert erste.datum == "2025-11-05"
     assert "\r" not in erste.betreff and "\n" not in erste.betreff and GEMEIN in erste.betreff
@@ -256,6 +295,23 @@ def test_suche_findet_anhaenge_in_verschachtelten_teilen() -> None:
     g.suche("has:attachment")
     assert len(google.anfragen) == anzahl + 1  # Nachrichten zwischengespeichert, nur die Suche neu
     assert google.token_abrufe == 1  # Zugriffstoken wiederverwendet
+
+
+def test_mailtext_ohne_links_und_pin() -> None:
+    g = _gmail(NachgebautesGmail())
+    text = g.mailtext("0000eeee3333ffff")  # Textteil hat Vorrang vor HTML
+    assert "Anreise Dienstag, 9. März 2027" in text
+    assert "4711" not in text and "PIN: [entfernt]" in text
+    assert "https://" not in text and "geheim123" not in text and "[Link entfernt]" in text
+
+
+def test_mailtext_aus_html() -> None:
+    text = _gmail(NachgebautesGmail()).mailtext("0000ffff4444aaaa")
+    assert [z for z in text.splitlines() if z][:2] == ["Anreise 9. März", "Hotel & Söhne"]
+    assert "color" not in text and "alert" not in text and "x.example" not in text
+    assert "beispiel.example" not in text
+    with pytest.raises(GmailFehler, match="Ungültige"):
+        _gmail(NachgebautesGmail()).mailtext("../x")
 
 
 def test_anhang_laden() -> None:
@@ -409,33 +465,87 @@ def test_verbinden_braucht_passwort(c: TestClient) -> None:
     assert antwort.status_code == 400 and "accounts.google.com" not in antwort.text
 
 
-def test_liste_uebernehmen_ignorieren(c: TestClient, tmp_path: Path) -> None:
+def _entwurf_nr(antwort: httpx.Response) -> int:
+    assert antwort.status_code == 303, antwort.text
+    treffer = re.fullmatch(r"/reisekosten/entwuerfe/(\d+)", antwort.headers["location"])
+    assert treffer, antwort.headers["location"]
+    return int(treffer.group(1))
+
+
+def test_liste_mit_und_ohne_anhang(c: TestClient, tmp_path: Path) -> None:
     _verbunden(c, tmp_path)
     seite = c.get("/gmail").text
-    assert "Gefundene Nachrichten (2, 3 neue Anhänge)" in seite
+    assert "Nachrichten (4)" in seite
+    assert seite.count(">Als Buchung übernehmen</button>") == 4
+    assert seite.count("Als Rechnung übernehmen:") == 3  # zwei PDFs, ein „Foto“; GIF nicht
     assert "<script>alert" not in seite and "&lt;script&gt;" in seite
     assert "logo.gif" not in seite
-    antwort = c.post(
-        "/gmail/uebernehmen", data={"anhang": ["0000aaaa1111bbbb:1.0", "0000cccc2222dddd:1", "../x:1"]}
-    )
-    assert antwort.headers["location"] == "/reisekosten/gmail?uebernommen=1&fehlgeschlagen=1"  # PNG kaputt
-    seite = c.get("/gmail?uebernommen=1&fehlgeschlagen=1").text
-    assert "1 Anhang/Anhänge übernommen" in seite and "Gefundene Nachrichten (2, 2 neue Anhänge)" in seite
+
+
+def test_als_rechnung_uebernehmen(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    nr = _entwurf_nr(c.post("/gmail/0000aaaa1111bbbb:1.0/rechnung"))
+    formular = c.get(f"/entwuerfe/{nr}").text  # direkt das vorausgefüllte Wochenformular
+    assert 'value="2026-11-03T' in formular
     db = verbinde(tmp_path / "daten")
     try:
         assert list(liste_gmail(db)) == ["0000aaaa1111bbbb:1.0"]
+        datei, name = db.execute("SELECT datei, originalname FROM entwurf").fetchone()
         assert db.execute("SELECT count(*) FROM entwurf").fetchone()[0] == 1
-        pfad = db.execute("SELECT datei FROM entwurf").fetchone()[0]
     finally:
         db.close()
-    assert pfad.startswith("belege/2026/")  # Jahr der Anreise aus dem PDF
-    # noch einmal: kein doppelter Beleg
-    c.post("/gmail/uebernehmen", data={"anhang": ["0000aaaa1111bbbb:1.0"]})
-    c.post(f"/gmail/{'0000aaaa1111bbbb:3'}/ignorieren", data={"name": GEMEIN})
+    assert name == "Rechnung.pdf" and datei.startswith("belege/2026/")  # Jahr der Anreise aus dem PDF
+    # noch einmal: kein zweiter Entwurf
+    assert c.post("/gmail/0000aaaa1111bbbb:1.0/rechnung").headers["location"] == "/reisekosten/gmail"
+    assert "✓ Rechnung.pdf übernommen" in c.get("/gmail").text
+    # kein Beleg (kein PDF/Bild): abgelehnt, nichts gemerkt
+    kaputt = c.post("/gmail/0000cccc2222dddd:1/rechnung")
+    assert kaputt.status_code == 400 and "Nicht übernommen" in kaputt.text
+    assert c.post("/gmail/../x:1/rechnung").status_code in (303, 404)
+    assert c.post("/gmail/0000aaaa1111bbbb:9/rechnung").status_code == 502  # gibt es nicht
+
+
+def test_als_buchung_uebernehmen_bis_in_die_planung(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    nr = _entwurf_nr(c.post("/gmail/0000eeee3333ffff/buchung"))
+    formular = c.get(f"/entwuerfe/{nr}").text
+    assert 'value="2027-03-09T' in formular and 'value="2027-03-11T' in formular
+    assert "Hotel Beispielhof &#34;Am Fluss&#34; &amp; Söhne by XY" in formular
+    assert "kostenlos stornierbar bis 07.03.2027 23:59" in formular  # Notiz
+    assert 'value="126,26"' in formular and 'value="4,00"' in formular
+    assert "keine Rechnung" in formular
+    db = verbinde(tmp_path / "daten")
+    try:
+        datei, name = db.execute("SELECT datei, originalname FROM entwurf").fetchone()
+    finally:
+        db.close()
+    assert datei.startswith("belege/2027/")  # Jahr der Anreise
+    assert name == "Mail 2025-12-06 Danke! Ihre Buchung ist bestätigt.pdf"  # ohne Emoji
+    abgelegt = rechnungen_text(tmp_path / "daten" / datei)
+    assert "4711" not in abgelegt and "geheim123" not in abgelegt and "Betreff:" in abgelegt
+    antwort = c.post(
+        "/aufenthalte",
+        data={
+            "anreise": "2027-03-09T07:00", "abreise": "2027-03-11T18:00",
+            "unterkunft": "Hotel Beispielhof", "familienheimfahrt": "1", "gestellt_fruehstueck": "0",
+            "gestellt_mittag_abend": "0", "entwurf": str(nr),
+            "pos_ok_0": "1", "pos_art_0": "uebernachtung", "pos_betrag_0": "126,26",
+            "pos_ok_1": "1", "pos_art_1": "city_tax", "pos_betrag_1": "4,00",
+        },
+    )  # fmt: skip
+    assert antwort.status_code == 303
+    planung = c.get("/planung?ab=2027-03&monate=3&ansicht=liste").text
+    assert "Hotel Beispielhof" in planung and "130,26" in planung
+    assert "✓ als Buchung übernommen" in c.get("/gmail").text
+
+
+def test_ausblenden_und_wieder(c: TestClient, tmp_path: Path) -> None:
+    _verbunden(c, tmp_path)
+    c.post("/gmail/0000aaaa1111bbbb/ignorieren", data={"name": GEMEIN})
     seite = c.get("/gmail").text
-    assert "Ignoriert (1)" in seite and "Bereits übernommen (1)" in seite
-    c.post("/gmail/0000aaaa1111bbbb:3/wieder")
-    assert "Ignoriert (" not in c.get("/gmail").text
+    assert "Nachrichten (3)" in seite and "Ausgeblendet (1)" in seite
+    c.post("/gmail/0000aaaa1111bbbb/wieder")
+    assert "Ausgeblendet (" not in c.get("/gmail").text
 
 
 def test_abgelaufene_verbindung(c: TestClient, tmp_path: Path) -> None:

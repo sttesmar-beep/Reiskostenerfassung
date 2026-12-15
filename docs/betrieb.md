@@ -76,8 +76,9 @@ Ordnerfreigabe fehlt.
 
 ## Gmail einrichten (Buchungsbestätigungen und Rechnungen aus dem Postfach)
 Die App liest mit Erlaubnis des Kontoinhabers (OAuth, Bereich `gmail.readonly` = nur lesen, das ganze Postfach) und
-zeigt unter „Gmail“ die neuesten 25 Nachrichten zur eingestellten Suche mit PDF-/Bild-Anhängen. Übernommene Anhänge
-werden Entwürfe (wie bei Drive). In Gmail wird nichts verändert.
+zeigt unter „Gmail“ die neuesten 25 Nachrichten zur eingestellten Suche. Je Nachricht „Als Buchung übernehmen“
+(Mailtext als PDF, ohne Links und Buchungs-PIN) oder je Anhang „Als Rechnung übernehmen“; beides öffnet das
+vorausgefüllte Wochenformular. In Gmail wird nichts verändert.
 
 Einmalig in der Google Cloud Console (dasselbe Projekt wie für Drive ist möglich):
 1. „APIs & Dienste“ → „Bibliothek“ → **Gmail API** aktivieren.

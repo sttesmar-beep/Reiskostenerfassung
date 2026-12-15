@@ -239,3 +239,77 @@ def scan_pdf(zeilen: list[str]) -> bytes:
     ausgabe += "".join(f"{p:010d} 00000 n \n" for p in positionen).encode()
     ausgabe += f"trailer\n<< /Size {len(objekte) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
     return ausgabe
+
+
+# Buchungsbestätigung von Booking.com (Mailtext, Aufbau wie das Original; alle Werte erfunden, BL-02)
+BOOKING = """   Booking.com
+   Bestätigungsnummer: 1234567890
+   PIN: 4711 (Vertraulich)
+
+Vielen Dank, Erika! Ihre Buchung in Musterstadt ist bestätigt.
+
+   [checkmark.png] Die Unterkunft Hotel Beispielhof "Am Fluss" & Söhne by XY
+   erwartet Sie am Di., 9. März
+   [lock_closed.png] Bitte halten Sie Ihre Buchungs-PIN geheim, denn diese
+   Nummer kann zur Änderung oder Stornierung Ihrer Buchung verwendet
+   werden.
+   Sie können bis um 23:59 Uhr am 7. März 2027 [CET)] KOSTENFREI
+   stornieren.
+
+Hotel Beispielhof "Am Fluss" & Söhne by XY
+
+Buchungsinformationen
+
+   Anreise Dienstag, 9. März 2027 (ab 15:00)
+   Abreise Donnerstag, 11. März 2027 (bis 11:00)
+   Ihre Buchung 2 Nächte, Einzelzimmer
+   Sie haben gebucht für 1 Erwachsener
+   Lage
+    Musterweg 1, 12345 Musterstadt, Deutschland
+
+   Stornierungsgebühren
+     * bis 7. März 2027 23:59: € 0
+     * ab 8. März 2027 00:00: € 126,26
+
+                                Preisangaben
+
+   1 Einzelzimmer
+   € 118,00
+   Mehrwertsteuer
+   € 8,26
+   Übernachtungssteuer
+   € 4
+     __________________________________________________________________
+
+   Gesamtpreis
+   € 130,26
+
+Zahlungsinformationen
+     __________________________________________________________________
+
+   Gesamtkosten
+   € 126,26
+   Insgesamt bezahlt
+   € 0
+
+   Einige Gebühren müssen an die Unterkunft direkt bezahlt werden:
+   Übernachtungssteuer € 4
+   € 2 pro Person pro Nacht
+
+Einzelzimmer
+
+   Name des Gastes
+   Erika Mustermann
+   Mahlzeiten
+   Frühstück kostet € 15,00 pro Person pro Nacht
+
+   Urheberrecht © 1996–2026 Booking.com. Alle Rechte vorbehalten.
+"""
+
+# Variante: Frühstück im Preis, Mehrwertsteuer schon im Zimmerpreis enthalten, Tausenderpunkt
+BOOKING_INKL = (
+    BOOKING.replace("€ 118,00", "€ 1.118,00")
+    .replace("Mehrwertsteuer\n   € 8,26", "Mehrwertsteuer (inbegriffen)\n   € 73,14")
+    .replace("€ 130,26", "€ 1.122,00")
+    .replace("Frühstück kostet € 15,00 pro Person pro Nacht", "Frühstück inbegriffen")
+)

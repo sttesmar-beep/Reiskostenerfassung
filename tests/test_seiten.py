@@ -86,7 +86,9 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{entwurf_id}", "1")
             .replace("{datei_id}", "datei_id-123456")
             .replace("{montag}", "2026-09-28")
-            .replace("{anhang_id}", "0123456789abcdef:1"),
+            .replace("{anhang_id}", "0123456789abcdef:1")
+            .replace("{nachricht_id}", "0123456789abcdef")
+            .replace("{kennung}", "0123456789abcdef"),
         )
         for r in [
             *routen.router.routes,
@@ -100,7 +102,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 50  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 51  # neue Route? Hier bewusst erhöhen.
     # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
     assert [
         (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)

@@ -968,6 +968,8 @@ def _werte_aus_vorschlag(v: rechnung.Vorschlag, basis: dict[str, str]) -> dict[s
     if v.hotel:
         werte["unterkunft"] = v.hotel
     werte["personen_hinweis"] = "1" if v.personen and v.personen > 1 else ""
+    if v.notiz:
+        werte["notiz"] = v.notiz
     return werte
 
 

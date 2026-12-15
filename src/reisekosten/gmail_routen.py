@@ -1,5 +1,6 @@
-"""Seiten für Gmail: passende Nachrichten mit Anhängen anzeigen, Anhänge als Entwurf übernehmen oder
-ignorieren; dazu der öffentliche Rückruf von Google nach der Erlaubnis (geschützt durch state und PKCE)."""
+"""Seiten für Gmail: passende Nachrichten anzeigen; je Nachricht „Als Buchung übernehmen“ (Mailtext als PDF)
+oder je Anhang „Als Rechnung übernehmen“ – beides öffnet direkt das vorausgefüllte Wochenformular; Nachrichten
+ausblenden; dazu der öffentliche Rückruf von Google nach der Erlaubnis (geschützt durch state und PKCE)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from reisekosten import belege, eingaben, geheimnisse, gmail, google_zugang
+from reisekosten import belege, eingaben, geheimnisse, gmail, google_zugang, textpdf
 from reisekosten.drive_routen import beleg_jahr
 from reisekosten.gmail import Gmail, GmailFehler
 from reisekosten.seiten import rendere
@@ -35,8 +36,6 @@ log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(pflicht_anmeldung)])
 oeffentlich = APIRouter()  # nur der Rückruf von Google (das Sitzungs-Cookie kommt dort nicht mit)
 
-MAX_JE_AUFRUF = 20
-
 
 def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
     werte.setdefault("eingerichtet", True)
@@ -45,32 +44,22 @@ def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
     werte.setdefault("nachrichten", [])
     werte.setdefault("gemerkt", {})
     werte.setdefault("ignoriert", [])
-    werte.setdefault("uebernommen", [])
     werte.setdefault("konto", "")
     werte.setdefault("suche", "")
-    werte.setdefault("meldung", "")
     html = rendere("gmail.html", titel="Gmail", basis=pfad(request, ""), aktiv="gmail.html", **werte)
     return HTMLResponse(html, status_code=status)
-
-
-def _meldung(uebernommen: int, fehler: int) -> str:
-    teile = []
-    if uebernommen:
-        teile.append(f"{uebernommen} Anhang/Anhänge übernommen – unter „Übersicht“ als Entwurf zum Prüfen.")
-    if fehler:
-        teile.append(f"{fehler} Anhang/Anhänge konnten nicht übernommen werden.")
-    return " ".join(teile)
 
 
 def _fehlerseite(request: Request, f: GmailFehler, **werte: Any) -> HTMLResponse:
     return _seite(request, 502, fehler=str(f), neu_verbinden=isinstance(f, gmail.NeuVerbinden), **werte)
 
 
+def _zurueck(request: Request) -> Response:
+    return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+
+
 @router.get("/gmail")
-async def gmail_seite(
-    request: Request, db: Db, uebernommen: int = 0, fehlgeschlagen: int = 0
-) -> HTMLResponse:
-    meldung = _meldung(max(0, min(uebernommen, 999)), max(0, min(fehlgeschlagen, 999)))
+async def gmail_seite(request: Request, db: Db) -> HTMLResponse:
     suche = google_zugang.gmail_suche(db)
     try:
         q = google_zugang.gmail_quelle(request)
@@ -78,101 +67,113 @@ async def gmail_seite(
             return _seite(request, eingerichtet=False)
         nachrichten = await run_in_threadpool(q.suche, suche)
     except GmailFehler as f:
-        return _fehlerseite(request, f, meldung=meldung, suche=suche)
+        return _fehlerseite(request, f, suche=suche)
     gemerkt = liste_gmail(db)
     return _seite(
         request,
         konto=q.konto,
         suche=suche,
-        meldung=meldung,
-        nachrichten=nachrichten,
+        nachrichten=[n for n in nachrichten if n.id not in gemerkt],
         gemerkt=gemerkt,
         ignoriert=[e for e in gemerkt.values() if e.status == "ignoriert"],
-        uebernommen=[e for e in gemerkt.values() if e.status == "uebernommen"],
     )
 
 
-def _uebernimm(request: Request, db: sqlite3.Connection, q: Gmail, ids: list[str]) -> tuple[int, int]:
-    gemerkt = liste_gmail(db)
+def _als_entwurf(
+    request: Request, db: sqlite3.Connection, kennung: str, name: str, inhalt: bytes, eingang: str
+) -> int:
+    """Legt die Datei als Entwurf an und merkt sich die Kennung (beides oder nichts)."""
     jetzt: datetime = request.app.state.uhr()
     datenverzeichnis = einstellungen(request).datenverzeichnis
-    ok = fehler = 0
-    for anhang_id in ids:
-        if anhang_id in gemerkt:
-            continue
-        try:
-            a, n = q.anhang(anhang_id)  # nur Anhänge, die es in Gmail wirklich gibt
-            inhalt = q.lade(anhang_id)
-            relativ, mime, groesse = belege.speichere(
-                datenverzeichnis, beleg_jahr(inhalt, n.datum, jetzt.year), io.BytesIO(inhalt)
-            )
-        except (GmailFehler, belege.BelegAbgelehnt) as f:
-            if isinstance(f, gmail.NeuVerbinden):
-                raise
-            log.warning("Gmail-Anhang nicht übernommen: %s", type(f).__name__)
-            fehler += 1
-            continue
-        zeit = jetzt.isoformat(timespec="seconds")
-        try:
-            with transaktion(db):
-                lege_entwurf_an(db, Beleg(0, None, None, relativ, a.name, mime, groesse, zeit))
-                merke_gmail(db, DriveEintrag(anhang_id, a.name, "uebernommen", zeit))
-        except sqlite3.IntegrityError:  # gleichzeitig schon übernommen
-            belege.loesche_dateien(datenverzeichnis, [relativ])
-            continue
-        ok += 1
-    log.info("Gmail: %d übernommen, %d fehlgeschlagen", ok, fehler)
-    return ok, fehler
-
-
-@router.post("/gmail/uebernehmen")
-async def gmail_uebernehmen(request: Request, db: Db) -> Response:
-    form = await request.form()
+    relativ, mime, groesse = belege.speichere(
+        datenverzeichnis, beleg_jahr(inhalt, eingang, jetzt.year), io.BytesIO(inhalt)
+    )
+    zeit = jetzt.isoformat(timespec="seconds")
     try:
-        ids = list(dict.fromkeys(str(w) for w in form.getlist("anhang") if isinstance(w, str)))
-    finally:
-        await form.close()
-    ids = [i for i in ids if gmail.gueltige_anhang_id(i)]
-    if not ids:
-        return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+        with transaktion(db):
+            neu = lege_entwurf_an(db, Beleg(0, None, None, relativ, name, mime, groesse, zeit))
+            merke_gmail(db, DriveEintrag(kennung, name, "uebernommen", zeit))
+    except sqlite3.IntegrityError:  # gleichzeitig schon übernommen
+        belege.loesche_dateien(datenverzeichnis, [relativ])
+        raise
+    return neu
+
+
+def _buchung(request: Request, db: sqlite3.Connection, q: Gmail, nachricht_id: str) -> int:
+    n = q.nachricht(nachricht_id)
+    kopf = f"Betreff: {n.betreff}\nVon: {n.absender}\nEingang: {n.datum}\n\n"
+    pdf = textpdf.pdf_aus_text("Mail aus Gmail", kopf + q.mailtext(nachricht_id))
+    betreff = " ".join("".join(z for z in n.betreff if z <= "\uffff").split())  # ohne Emoji
+    name = f"Mail {n.datum} {betreff}"[:200].strip() + ".pdf"
+    return _als_entwurf(request, db, f"{nachricht_id}:mail", name, pdf, n.datum)
+
+
+def _rechnung(request: Request, db: sqlite3.Connection, q: Gmail, anhang_id: str) -> int:
+    a, n = q.anhang(anhang_id)  # nur Anhänge, die es in Gmail wirklich gibt
+    return _als_entwurf(request, db, anhang_id, a.name, q.lade(anhang_id), n.datum)
+
+
+async def _uebernimm(request: Request, db: sqlite3.Connection, kennung: str, art: str) -> Response:
+    if kennung in liste_gmail(db):
+        return _zurueck(request)
     try:
         q = google_zugang.gmail_quelle(request)
         if q is None:
             return _seite(request, 400, eingerichtet=False)
-        ok, fehler = await run_in_threadpool(_uebernimm, request, db, q, ids[:MAX_JE_AUFRUF])
+        schritt = _buchung if art == "buchung" else _rechnung
+        neu = await run_in_threadpool(schritt, request, db, q, kennung)
     except GmailFehler as f:
         return _fehlerseite(request, f)
-    fehler += max(0, len(ids) - MAX_JE_AUFRUF)
-    return RedirectResponse(
-        pfad(request, f"/gmail?uebernommen={ok}&fehlgeschlagen={fehler}"), status_code=303
-    )
+    except belege.BelegAbgelehnt as f:
+        return _seite(request, 400, fehler=f"Nicht übernommen: {f}")
+    except sqlite3.IntegrityError:
+        return _zurueck(request)
+    log.info("Gmail: %s als Entwurf %d übernommen", "Buchung" if art == "buchung" else "Rechnung", neu)
+    # direkt in das vorausgefüllte Formular (neue Woche oder zu einer vorhandenen Woche)
+    return RedirectResponse(pfad(request, f"/entwuerfe/{neu}"), status_code=303)
 
 
-@router.post("/gmail/{anhang_id}/ignorieren")
-async def gmail_ignorieren(request: Request, db: Db, anhang_id: str) -> Response:
+@router.post("/gmail/{nachricht_id}/buchung")
+async def gmail_buchung(request: Request, db: Db, nachricht_id: str) -> Response:
+    if not gmail.gueltige_nachricht_id(nachricht_id):
+        return _zurueck(request)
+    return await _uebernimm(request, db, nachricht_id, "buchung")
+
+
+@router.post("/gmail/{anhang_id}/rechnung")
+async def gmail_rechnung(request: Request, db: Db, anhang_id: str) -> Response:
     if not gmail.gueltige_anhang_id(anhang_id):
-        return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+        return _zurueck(request)
+    return await _uebernimm(request, db, anhang_id, "rechnung")
+
+
+@router.post("/gmail/{nachricht_id}/ignorieren")
+async def gmail_ignorieren(request: Request, db: Db, nachricht_id: str) -> Response:
+    if not gmail.gueltige_nachricht_id(nachricht_id):
+        return _zurueck(request)
     form = await request.form()
     try:
-        name = eingaben.text(str(form.get("name", "")), "Name", 255) or anhang_id
+        name = eingaben.text(str(form.get("name", "")), "Name", 255) or nachricht_id
     except eingaben.Ungueltig:
-        name = anhang_id
+        name = nachricht_id
     finally:
         await form.close()
     try:
         merke_gmail(
             db,
-            DriveEintrag(anhang_id, name, "ignoriert", request.app.state.uhr().isoformat(timespec="seconds")),
+            DriveEintrag(
+                nachricht_id, name, "ignoriert", request.app.state.uhr().isoformat(timespec="seconds")
+            ),
         )
     except sqlite3.IntegrityError:
         pass  # schon gemerkt
-    return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+    return _zurueck(request)
 
 
-@router.post("/gmail/{anhang_id}/wieder")
-def gmail_wieder(request: Request, db: Db, anhang_id: str) -> Response:
-    vergiss_gmail(db, anhang_id)
-    return RedirectResponse(pfad(request, "/gmail"), status_code=303)
+@router.post("/gmail/{kennung}/wieder")
+def gmail_wieder(request: Request, db: Db, kennung: str) -> Response:
+    vergiss_gmail(db, kennung)
+    return _zurueck(request)
 
 
 # --- Rückruf von Google --------------------------------------------------------------------------

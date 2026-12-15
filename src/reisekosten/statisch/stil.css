@@ -146,3 +146,8 @@ dl.status { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1
 dl.status dt { font-weight: 600; }
 dl.status dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 40rem) { dl.status { grid-template-columns: 1fr; } dl.status dd { margin-bottom: 0.4rem; } }
+ul.mails { list-style: none; padding: 0; margin: 0 0 1rem; }
+ul.mails > li { border: 1px solid #d0d7de; border-radius: 0.4rem; padding: 0.6rem 0.8rem; margin-bottom: 0.6rem; }
+.mail-kopf { display: flex; flex-direction: column; gap: 0.15rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
+ul.mails .zeile { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+ul.mails button .name { overflow-wrap: anywhere; }

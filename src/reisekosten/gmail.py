@@ -1,4 +1,7 @@
-"""Gmail: Buchungsbestätigungen und Rechnungen mit Anhängen finden – nur lesen, per OAuth.
+"""Gmail: Buchungsbestätigungen und Rechnungen finden – nur lesen, per OAuth.
+
+Übernommen werden Anhänge (Rechnungen) oder der Mailtext selbst (Buchungsbestätigung ohne Anhang); aus dem
+Mailtext werden Links und die Buchungs-PIN entfernt, bevor er gespeichert wird.
 
 Ablauf: Der Kontoinhaber erlaubt einmal bei Google den Lesezugriff (Bereich gmail.readonly). Die App
 erhält dafür ein Dauer-Token (refresh_token), das als Datei außerhalb des Repositorys liegt (Rechte 600).
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html.parser
 import json
 import logging
 import re
@@ -37,9 +41,10 @@ REVOKE_URI = "https://oauth2.googleapis.com/revoke"
 API = "https://gmail.googleapis.com/gmail/v1/users/me"
 BEREICH = "https://www.googleapis.com/auth/gmail.readonly"
 STANDARD_SUCHE = (
-    "has:attachment newer_than:1y "
+    "newer_than:1y "
     "(Rechnung OR Buchungsbestätigung OR Reservierung OR Buchung OR invoice OR booking OR confirmation)"
 )
+MAX_MAILTEXT = 2 * 1024 * 1024
 MAX_SUCHE = 300  # Zeichen
 MAX_NACHRICHTEN = 25  # je Suche (jede Nachricht ist eine Anfrage)
 MAX_CLIENT = 16 * 1024  # Client-Datei beim Hochladen
@@ -63,6 +68,62 @@ class NeuVerbinden(GmailFehler):
 def gueltige_anhang_id(wert: str) -> bool:
     """Anhang-Kennung der App: „<Nachricht-ID>:<Teil-Nummer>“."""
     return bool(_ANHANG_ID.fullmatch(wert))
+
+
+def gueltige_nachricht_id(wert: str) -> bool:
+    return bool(_NACHRICHT_ID.fullmatch(wert))
+
+
+class _HtmlText(html.parser.HTMLParser):
+    """Sichtbarer Text einer HTML-Mail, Blöcke und Tabellenzeilen als eigene Zeilen."""
+
+    BLOCK = frozenset(
+        ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "hr")
+    )
+    UNSICHTBAR = frozenset(("script", "style", "head", "title"))
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.teile: list[str] = []
+        self._versteckt = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.UNSICHTBAR:
+            self._versteckt += 1
+        elif tag in self.BLOCK:
+            self.teile.append("\n")
+        elif tag in ("td", "th"):
+            self.teile.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.UNSICHTBAR:
+            self._versteckt = max(0, self._versteckt - 1)
+        elif tag in self.BLOCK:
+            self.teile.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not self._versteckt:
+            self.teile.append(data)
+
+
+def html_zu_text(quelle: str) -> str:
+    leser = _HtmlText()
+    leser.feed(quelle)
+    leser.close()
+    zeilen = [" ".join(z.split()) for z in "".join(leser.teile).splitlines()]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(zeilen)).strip()
+
+
+_LINK = re.compile(r"https?://\S+|\bwww\.\S+", re.I)
+_PIN = re.compile(r"(\bPIN\b\s*(?:-?code)?\s*:?\s*)\d{3,10}", re.I)
+
+
+def bereinige(text: str) -> str:
+    """Mailtext zum Ablegen: ohne Links (können Anmelde-Kennungen enthalten) und ohne Buchungs-PIN
+    (damit ließe sich die Buchung stornieren); Steuerzeichen außer Zeilenumbruch und Tab entfernt."""
+    text = _LINK.sub("[Link entfernt]", text)
+    text = _PIN.sub(r"\1[entfernt]", text)
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 def pruefe_suche(text: str) -> str:
@@ -394,21 +455,60 @@ class Gmail:
             _text(kopf.get("subject", "")),
             tuple(a for a, _ in teile),
         )
-        if len(self._nachrichten) > 500:
+        if len(self._nachrichten) > 200:
             self._nachrichten.clear()
         self._nachrichten[nachricht_id] = (n, {a.teil: body for a, body in teile})
         return self._nachrichten[nachricht_id]
 
     def suche(self, ausdruck: str) -> list[Nachricht]:
-        """Neueste passende Nachrichten (höchstens MAX_NACHRICHTEN), nur solche mit PDF-/Bild-Anhang."""
+        """Neueste passende Nachrichten (höchstens MAX_NACHRICHTEN), mit und ohne Anhang."""
         parameter = urllib.parse.urlencode({"q": pruefe_suche(ausdruck), "maxResults": str(MAX_NACHRICHTEN)})
         ids = [
             str(m.get("id"))
             for m in self._hole(f"/messages?{parameter}").get("messages", []) or []
             if isinstance(m, dict) and _NACHRICHT_ID.fullmatch(str(m.get("id", "")))
         ]
-        ergebnis = [self._nachricht(i)[0] for i in ids]
-        return [n for n in ergebnis if n.anhaenge]
+        return [self._nachricht(i)[0] for i in ids]
+
+    def nachricht(self, nachricht_id: str) -> Nachricht:
+        if not _NACHRICHT_ID.fullmatch(nachricht_id):
+            raise GmailFehler("Ungültige Nachrichten-Kennung.")
+        return self._nachricht(nachricht_id)[0]
+
+    def _teilinhalt(self, nachricht_id: str, body: dict[str, Any], max_bytes: int) -> bytes:
+        if isinstance(body.get("data"), str):
+            inhalt = _b64_lesen(body["data"])
+        else:
+            kennung = body.get("attachmentId")
+            if not isinstance(kennung, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1000}", kennung):
+                raise GmailFehler("Anhang nicht gefunden.")
+            daten = self._hole(f"/messages/{nachricht_id}/attachments/{kennung}", max_bytes * 2)
+            inhalt = _b64_lesen(str(daten.get("data", "")))
+        if len(inhalt) > max_bytes:
+            raise GmailFehler(f"Inhalt größer als {max_bytes // (1024 * 1024)} MB.")
+        return inhalt
+
+    def mailtext(self, nachricht_id: str) -> str:
+        """Bereinigter Text der Nachricht: der Textteil, sonst der sichtbare Text des HTML-Teils."""
+        if not _NACHRICHT_ID.fullmatch(nachricht_id):
+            raise GmailFehler("Ungültige Nachrichten-Kennung.")
+        payload = self._hole(f"/messages/{nachricht_id}?format=full").get("payload")
+        gefunden: dict[str, dict[str, Any]] = {}
+        stapel = [payload] if isinstance(payload, dict) else []
+        while stapel:
+            teil = stapel.pop(0)
+            mime = str(teil.get("mimeType", ""))
+            body = teil.get("body")
+            if mime in ("text/plain", "text/html") and not teil.get("filename") and isinstance(body, dict):
+                gefunden.setdefault(mime, body)
+            stapel.extend(u for u in teil.get("parts", []) or [] if isinstance(u, dict))
+        for mime in ("text/plain", "text/html"):
+            if mime in gefunden:
+                roh = self._teilinhalt(nachricht_id, gefunden[mime], MAX_MAILTEXT).decode("utf-8", "replace")
+                text = html_zu_text(roh) if mime == "text/html" else roh
+                if text.strip():
+                    return bereinige(text)
+        raise GmailFehler("Die Nachricht enthält keinen lesbaren Text.")
 
     def anhang(self, anhang_id: str) -> tuple[Anhang, Nachricht]:
         treffer = _ANHANG_ID.fullmatch(anhang_id)
@@ -426,18 +526,7 @@ class Gmail:
         if a.groesse > belege.MAX_GROESSE:
             raise GmailFehler(f"Anhang größer als {belege.MAX_GROESSE // (1024 * 1024)} MB.")
         _, bodies = self._nachricht(a.nachricht, frisch=True)  # Anhang-Kennungen von Gmail sind kurzlebig
-        body = bodies.get(a.teil, {})
-        if isinstance(body.get("data"), str):
-            inhalt = _b64_lesen(body["data"])
-        else:
-            kennung = body.get("attachmentId")
-            if not isinstance(kennung, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,1000}", kennung):
-                raise GmailFehler("Anhang nicht gefunden.")
-            daten = self._hole(f"/messages/{a.nachricht}/attachments/{kennung}", belege.MAX_GROESSE * 2)
-            inhalt = _b64_lesen(str(daten.get("data", "")))
-        if len(inhalt) > belege.MAX_GROESSE:
-            raise GmailFehler(f"Anhang größer als {belege.MAX_GROESSE // (1024 * 1024)} MB.")
-        return inhalt
+        return self._teilinhalt(a.nachricht, bodies.get(a.teil, {}), belege.MAX_GROESSE)
 
     def widerrufe(self) -> bool:
         """Zieht die Erlaubnis bei Google zurück (beim Trennen). False, wenn Google nicht zustimmt."""
