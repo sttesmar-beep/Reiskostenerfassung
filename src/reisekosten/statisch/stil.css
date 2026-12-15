@@ -185,3 +185,146 @@ body.laedt::before { content: ""; position: fixed; top: 0; left: 0; height: 4px;
 section.frage { border-top: 1px solid #ddd; padding-top: 0.4rem; margin-top: 1rem; break-inside: avoid; }
 section.frage h2 small { font-weight: normal; }
 p.antwort { margin-top: 0.8rem; color: #555; }
+
+/* ---- Glas-Stil (nur in der App: body.app; Export und Druck bleiben schlicht) --------------------------
+   Halbtransparente helle Flächen über einem sanften Farbverlauf. Weichgezeichnet (backdrop-filter) wird nur,
+   wo wirklich Inhalt dahinter liegt: Menü beim Scrollen und „Lädt …“ – das schont ältere Handys.
+   „Transparenz reduzieren“ (Bedienungshilfen) schaltet auf volle Flächen um. */
+.symbol { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+body.app {
+  --text: #1c1c1e;
+  --gedaempft: #5a6270;
+  --linie: rgba(60, 60, 67, 0.14);
+  --akzent: #0066cc;
+  --glas: rgba(255, 255, 255, 0.62);
+  --glas-stark: rgba(255, 255, 255, 0.85);
+  --glas-rand: rgba(255, 255, 255, 0.8);
+  --glas-schatten: 0 1px 1px rgba(16, 24, 40, 0.04), 0 12px 32px -12px rgba(31, 45, 90, 0.22);
+  --glas-blur: blur(20px) saturate(180%);
+  --radius: 1rem;
+  --warnung-flaeche: rgba(255, 204, 0, 0.16);
+  --warnung-linie: rgba(204, 150, 0, 0.45);
+  min-height: 100vh;
+  color: var(--text);
+  background:
+    radial-gradient(55rem 38rem at 0% 0%, rgba(110, 165, 255, 0.34), transparent 62%),
+    radial-gradient(48rem 36rem at 100% 8%, rgba(255, 160, 205, 0.28), transparent 60%),
+    radial-gradient(60rem 46rem at 45% 105%, rgba(120, 225, 195, 0.28), transparent 62%),
+    #eef2f8;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+body.app main { padding: 1.25rem 1rem 3rem; }
+body.app h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; margin: 0.75rem 0 1rem; }
+body.app h2 { font-size: 1.2rem; font-weight: 650; letter-spacing: -0.01em; }
+body.app :is(h1, h2) .symbol { color: var(--akzent); }
+body.app h1 .symbol { width: 1.05em; height: 1.05em; vertical-align: -0.15em; }
+
+/* Menü: Glasleiste, bleibt beim Scrollen oben (ab Tablet-Breite) */
+body.app nav.haupt {
+  position: sticky; top: 0; z-index: 5;
+  background: rgba(246, 248, 252, 0.72);
+  -webkit-backdrop-filter: var(--glas-blur); backdrop-filter: var(--glas-blur);
+  border-bottom: 1px solid rgba(60, 60, 67, 0.12);
+}
+body.app nav.haupt ul { gap: 0.1rem; padding: 0.45rem 0.6rem; max-width: 62rem; }
+body.app nav.haupt a {
+  color: var(--text); display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.4rem 0.62rem; border-radius: 999px; font-weight: 500; white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+body.app nav.haupt a:hover { background: rgba(118, 118, 128, 0.12); }
+body.app nav.haupt a[aria-current="page"] { background: rgba(0, 102, 204, 0.12); color: var(--akzent); font-weight: 650; }
+body.app nav.haupt a .symbol { color: var(--akzent); }
+@media (max-width: 40rem) {
+  /* Handy: Symbol über dem Wort, vier je Zeile (wie eine Tab-Leiste); nicht mitlaufend, spart Platz */
+  body.app nav.haupt { position: static; }
+  body.app nav.haupt ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0.4rem 0.5rem; }
+  body.app nav.haupt a {
+    flex-direction: column; gap: 0.15rem; padding: 0.35rem 0.15rem; border-radius: 0.8rem;
+    font-size: 0.72rem; text-align: center; line-height: 1.2;
+  }
+  body.app nav.haupt a .symbol { width: 1.45rem; height: 1.45rem; }
+}
+
+/* Glaskarten: Tabellen, Formulare, Kennzahlen, Listen */
+body.app :is(.tabelle, form.raster, .karte, dl.wiso, dl.status, ul.mails > li, .planliste li, section.frage,
+  .kalender, fieldset, details:not(.hinweis)) {
+  background: var(--glas);
+  border: 1px solid var(--glas-rand);
+  border-radius: var(--radius);
+  box-shadow: var(--glas-schatten);
+}
+body.app .tabelle { padding: 0.25rem 0.6rem; margin: 0.5rem 0 1.25rem; }
+body.app .tabelle table { margin: 0; }
+body.app .tabelle tbody tr:last-child td { border-bottom: 0; }
+body.app th { background: transparent; color: var(--gedaempft); font-size: 0.85rem; font-weight: 600; }
+body.app tr.summe td { border-top: 1px solid rgba(60, 60, 67, 0.35); }
+body.app form.raster { padding: 1rem; }
+body.app dl.wiso, body.app dl.status { padding: 0.35rem 0.75rem; }
+body.app dl.wiso dt:last-of-type, body.app dl.wiso dd:last-of-type { border-bottom: 0; }
+body.app .karte { padding: 0.9rem 1rem; }
+body.app .karte .wert { font-size: 1.5rem; letter-spacing: -0.02em; }
+body.app .planliste li { border-left-width: 4px; border-radius: 0.8rem; }
+body.app section.frage { padding: 0.75rem 1rem 1rem; margin-top: 1.25rem; }
+body.app .kalender { padding: 0.4rem 0.5rem; }
+body.app details:not(.hinweis) { padding: 0.6rem 0.9rem; }
+body.app fieldset { padding: 0.6rem 0.9rem; }
+
+/* Hinweise und Fehler: getönte Glasflächen */
+body.app .hinweis {
+  background: var(--warnung-flaeche); border: 1px solid var(--warnung-linie); border-radius: 0.9rem;
+  padding: 0.65rem 0.9rem;
+}
+body.app [role="alert"] {
+  background: rgba(255, 59, 48, 0.1); border: 1px solid rgba(255, 59, 48, 0.3); border-radius: 0.9rem;
+  padding: 0.65rem 0.9rem;
+}
+
+/* Eingaben und Knöpfe */
+body.app :is(input, select, textarea) {
+  border: 1px solid rgba(60, 60, 67, 0.22); border-radius: 0.65rem; background: rgba(255, 255, 255, 0.88);
+  padding: 0.55rem 0.7rem; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+body.app input[type="checkbox"], body.app input[type="radio"] { accent-color: var(--akzent); }
+body.app :is(input, select, textarea):focus { outline: none; border-color: var(--akzent); box-shadow: 0 0 0 4px rgba(0, 102, 204, 0.18); }
+body.app :is(button, .knopf) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+  border-radius: 999px; padding: 0.55rem 1.15rem; font-weight: 600;
+  background: linear-gradient(180deg, #1a7ae0, #0060c0); color: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: filter 0.15s ease, transform 0.05s ease;
+}
+body.app :is(button, .knopf):hover { filter: brightness(1.06); }
+body.app :is(button, .knopf):active { transform: translateY(1px); }
+body.app :is(button.leise, a.knopf.leise, a.leise-link) {
+  background: rgba(255, 255, 255, 0.75); color: var(--akzent); border: 1px solid rgba(0, 102, 204, 0.35);
+  box-shadow: none; padding: 0.35rem 0.8rem; font-weight: 500;
+}
+body.app a.leise-link { border-radius: 999px; text-decoration: none; display: inline-block; }
+body.app button.gefahr { background: linear-gradient(180deg, #e5484d, #c62828); }
+body.app :is(a, button, summary):focus-visible { outline: 3px solid rgba(0, 102, 204, 0.45); outline-offset: 2px; }
+body.app .knopf.aus { filter: grayscale(1); }
+
+/* „Lädt …“ als dunkle Glaspille */
+body.app.laedt::after {
+  background: rgba(28, 28, 30, 0.78); -webkit-backdrop-filter: var(--glas-blur); backdrop-filter: var(--glas-blur);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+body.app.laedt::before { background: linear-gradient(90deg, #0a84ff, #5e5ce6); border-radius: 0 2px 2px 0; }
+
+/* Bedienungshilfen: Transparenz reduzieren → volle Flächen; ohne Weichzeichner-Unterstützung ebenso fürs Menü */
+@media (prefers-reduced-transparency: reduce) {
+  body.app { --glas: #fff; --glas-blur: none; background: #eef2f8; }
+  body.app nav.haupt { background: #f6f8fc; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  body.app nav.haupt { background: #f6f8fc; }
+}
+@media print {
+  body.app { background: #fff; }
+  body.app :is(.tabelle, form.raster, .karte, dl.wiso, dl.status, section.frage, .kalender, details, .hinweis) {
+    box-shadow: none; background: none; border-color: #ccc;
+  }
+  .symbol { display: none; }
+}

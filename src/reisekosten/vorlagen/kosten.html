@@ -1,7 +1,7 @@
 {% extends "basis.html" %}
 {%- macro je_nacht(wert) %}{% if wert is none %}–{% else %}{{ wert | euro }}{% endif %}{% endmacro %}
 {% block inhalt %}
-<h1>Kosten {{ jahr }}</h1>
+<h1>{{ symbol("euro") }} Kosten {{ jahr }}</h1>
 <p class="gedaempft">Was du tatsächlich bezahlt hast (Hotelrechnungen inkl. Frühstück und City Tax, abzüglich Erstattung) –
   nicht die steuerlichen Werte. Eine Woche zählt zum Monat ihrer Anreise; „gebucht“ = Buchung ohne Rechnung (vorläufig,
   noch nicht bezahlt).</p>

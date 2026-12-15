@@ -1,12 +1,12 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>Fragen an den Steuerberater {{ jahr }}</h1>
+<h1>{{ symbol("frage") }} Fragen an den Steuerberater {{ jahr }}</h1>
 <p class="gedaempft">Doppelte Haushaltsführung, Werbungskosten (Anlage N). Zahlen aus der App, Stand heute; nur
   abgerechnete Wochen (gebuchte zählen erst mit Rechnung). Werbungskosten {{ jahr }} derzeit: <strong>{{ gesamt | euro }}</strong>.</p>
 {% if luecken %}<p role="alert">Grunddaten unvollständig – es fehlt: {{ luecken | join(", ") }}. Fahrten und Pauschalen sind dann
   nicht vollständig berechnet, die Zahlen unten zu niedrig. <a href="{{ basis }}/grunddaten">Grunddaten ergänzen</a></p>{% endif %}
 <p class="kein-druck">
-  <button type="button" data-drucken>Drucken / als PDF speichern</button>
+  <button type="button" data-drucken>{{ symbol("drucker") }} Drucken / als PDF speichern</button>
   <a href="{{ basis }}/jahr/{{ jahr }}">« Zurück zur WISO-Eingabehilfe</a>
 </p>
 

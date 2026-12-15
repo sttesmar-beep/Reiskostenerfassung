@@ -34,7 +34,7 @@ def manifest(request: Request) -> Response:
         "scope": f"{basis}/",
         "display": "standalone",
         "background_color": "#ffffff",
-        "theme_color": "#0b5cad",
+        "theme_color": "#eef2f8",
         "icons": [
             {
                 "src": f"{basis}/icon-{g}.png",

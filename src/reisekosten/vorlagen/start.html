@@ -1,6 +1,6 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>Übersicht</h1>
+<h1>{{ symbol("haus") }} Übersicht</h1>
 {% if grunddaten_luecken %}
 <p class="hinweis"><strong>Grunddaten unvollständig:</strong> {{ grunddaten_luecken | join(", ") }} fehlt –
   in WISO Pflichtangaben. <a href="{{ basis }}/grunddaten">Grunddaten ausfüllen</a></p>

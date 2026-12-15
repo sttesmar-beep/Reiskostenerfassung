@@ -1,6 +1,6 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>BahnCard</h1>
+<h1>{{ symbol("zug") }} BahnCard</h1>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 <p class="gedaempft">Der Kartenpreis zählt im Jahr der Zahlung. Er ersetzt die Pauschalen nur, wenn in den
   <a href="{{ basis }}/grunddaten">Grunddaten</a> die BahnCard-Variante gewählt ist – nie zusätzlich (BC-02).</p>

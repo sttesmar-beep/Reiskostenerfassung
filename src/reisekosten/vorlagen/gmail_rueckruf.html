@@ -1,6 +1,6 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>Gmail</h1>
+<h1>{{ symbol("umschlag") }} Gmail</h1>
 {% if ok %}<p class="hinweis" role="status">{{ text }}</p>{% else %}<p role="alert">{{ text }}</p>{% endif %}
 <p><a href="{{ basis }}/system#gmail">Zurück zur App (System)</a></p>
 {% endblock %}

@@ -10,7 +10,7 @@
 {%- if e.aufenthalt_id %} <small class="gedaempft">(Beleg bleibt in der Woche)</small>{% endif %}
 {%- endmacro %}
 {% block inhalt %}
-<h1>Buchungen und Rechnungen aus Gmail</h1>
+<h1>{{ symbol("umschlag") }} Buchungen und Rechnungen aus Gmail</h1>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 {% if neu_verbinden %}<p><a href="{{ basis }}/system#gmail">Unter „System“ neu verbinden</a></p>{% endif %}
 

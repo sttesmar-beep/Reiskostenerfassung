@@ -1,6 +1,6 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>Grunddaten</h1>
+<h1>{{ symbol("regler") }} Grunddaten</h1>
 <p class="gedaempft">Gelten für alle Wochen. Entfernungen auf ganze Kilometer (kürzeste Straßenverbindung).</p>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 <form method="post" action="{{ basis }}/grunddaten" class="raster">

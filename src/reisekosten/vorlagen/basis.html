@@ -12,17 +12,17 @@
   <link rel="manifest" href="{{ basis }}/manifest.webmanifest">
   <link rel="icon" href="{{ basis }}/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="{{ basis }}/icon-192.png">
-  <meta name="theme-color" content="#0b5cad">
+  <meta name="theme-color" content="#eef2f8">
   <script src="{{ basis }}/statisch/app.js" defer></script>
   {%- endif %}
 </head>
-<body{% if not export %} data-sw="{{ basis }}/sw.js" data-scope="{{ basis }}/"{% endif %}>
+<body{% if not export %} class="app" data-sw="{{ basis }}/sw.js" data-scope="{{ basis }}/"{% endif %}>
   {%- if not export and aktiv is defined and aktiv %}
   <nav class="haupt" aria-label="Hauptmenü">
     <ul>
       {#- Drive und Gmail sind Quellen des Eingangs und dort verlinkt #}
-      {%- for ziel, vorlagen, text in [("/", ["start.html"], "Übersicht"), ("/eingang", ["eingang.html", "drive.html", "gmail.html"], "Eingang"), ("/planung", ["planung.html"], "Planung"), ("/aufenthalte/neu", ["aufenthalt.html"], "Neue Woche"), ("/kosten", ["kosten.html"], "Kosten"), ("/bahncard", ["bahncard.html"], "BahnCard"), ("/grunddaten", ["grunddaten.html"], "Grunddaten"), ("/system", ["system.html"], "System")] %}
-      <li><a href="{{ basis }}{{ ziel }}"{% if aktiv in vorlagen %} aria-current="page"{% endif %}>{{ text }}</a></li>
+      {%- for ziel, vorlagen, text, bild in [("/", ["start.html"], "Übersicht", "haus"), ("/eingang", ["eingang.html", "drive.html", "gmail.html"], "Eingang", "ablage"), ("/planung", ["planung.html"], "Planung", "kalender"), ("/aufenthalte/neu", ["aufenthalt.html"], "Neue Woche", "plus"), ("/kosten", ["kosten.html"], "Kosten", "euro"), ("/bahncard", ["bahncard.html"], "BahnCard", "zug"), ("/grunddaten", ["grunddaten.html"], "Grunddaten", "regler"), ("/system", ["system.html"], "System", "zahnrad")] %}
+      <li><a href="{{ basis }}{{ ziel }}"{% if aktiv in vorlagen %} aria-current="page"{% endif %}>{{ symbol(bild) }}<span>{{ text }}</span></a></li>
       {%- endfor %}
     </ul>
   </nav>

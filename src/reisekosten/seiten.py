@@ -6,7 +6,7 @@ from importlib.resources import files
 
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 
-from reisekosten import eingaben
+from reisekosten import eingaben, symbole
 
 MONATE = (
     "Januar",
@@ -36,6 +36,7 @@ _umgebung.filters.update(
     wochentag=eingaben.wochentag,
     monat=lambda m: MONATE[m - 1],
 )
+_umgebung.globals["symbol"] = symbole.symbol
 
 
 def rendere(vorlage: str, **werte: object) -> str:

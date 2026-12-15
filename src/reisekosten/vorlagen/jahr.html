@@ -1,11 +1,11 @@
 {% extends "basis.html" %}
 {% block inhalt %}
-<h1>Werbungskosten {{ jahr }}</h1>
+<h1>{{ symbol("dokument") }} Werbungskosten {{ jahr }}</h1>
 <p class="gedaempft">Doppelte Haushaltsführung{% if g.wohnort or g.arbeitsort %} {{ g.wohnort }} – {{ g.arbeitsort }}{% endif %}{% if g.dhf_beginn %} seit {{ g.dhf_beginn | datum }}{% endif %}.
   Berechnet nach den Regeln in docs/steuerregeln.md. Kein Ersatz für Steuerberatung.</p>
 {% if not export %}
 <p class="kein-druck">
-  <button type="button" data-drucken>Drucken / als PDF speichern</button>
+  <button type="button" data-drucken>{{ symbol("drucker") }} Drucken / als PDF speichern</button>
   <a class="knopf" href="{{ basis }}/jahr/{{ jahr }}/export.zip">ZIP mit Aufstellung und Belegen</a>
 </p>
 {% endif %}
@@ -34,7 +34,7 @@
 </dl>
 {% endfor %}
 
-<h2>Noch zu bestätigen (⚠️)</h2>
+<h2>{{ symbol("warnung") }} Noch zu bestätigen</h2>
 <ul>{% for id, text in offene_regeln.items() %}<li><strong>{{ id }}</strong>: {{ text }}</li>{% endfor %}</ul>
 {% if not export %}<p class="kein-druck"><a href="{{ basis }}/jahr/{{ jahr }}/steuerberater">→ Fragen an den Steuerberater (mit deinen Zahlen, druckbar)</a></p>{% endif %}
 
@@ -77,7 +77,7 @@
 {% endfor %}
 
 {% if karten %}
-<h2>BahnCard</h2>
+<h2>{{ symbol("zug") }} BahnCard</h2>
 <table>
   <tbody>
   {%- for k in karten %}<tr><td>{{ k.bezeichnung }}</td><td>{{ k.zahlungsdatum | datum }}</td><td class="zahl">{{ k.preis | euro }}</td></tr>{% endfor %}

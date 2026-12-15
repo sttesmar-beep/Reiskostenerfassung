@@ -1,7 +1,7 @@
 {% extends "basis.html" %}
 {%- macro woche(a) %}<a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}{% endmacro %}
 {% block inhalt %}
-<h1>Eingang</h1>
+<h1>{{ symbol("ablage") }} Eingang</h1>
 <p class="gedaempft">Was noch zu erledigen ist: neue Buchungen und Rechnungen zuordnen, fehlende Rechnungen nachreichen,
   Stornofristen im Blick behalten.</p>
 
@@ -20,7 +20,7 @@
 {% endif %}
 
 {% if buchungen %}
-<h2>Neue Buchungen ({{ buchungen | length }})</h2>
+<h2>{{ symbol("kalender") }} Neue Buchungen ({{ buchungen | length }})</h2>
 <ul class="eingang">
   {%- for e in buchungen %}
   <li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small class="gedaempft">({{ e.hochgeladen[:10] }})</small>
@@ -30,7 +30,7 @@
 {% endif %}
 
 {% if rechnungen %}
-<h2>Neue Rechnungen ({{ rechnungen | length }})</h2>
+<h2>{{ symbol("dokument") }} Neue Rechnungen ({{ rechnungen | length }})</h2>
 <ul class="eingang">
   {%- for e in rechnungen %}
   <li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small class="gedaempft">({{ e.hochgeladen[:10] }})</small>
@@ -40,7 +40,7 @@
 {% endif %}
 
 {% if offene_buchungen %}
-<h2>Rechnung fehlt ({{ offene_buchungen | length }})</h2>
+<h2>{{ symbol("warnung") }} Rechnung fehlt ({{ offene_buchungen | length }})</h2>
 <p class="gedaempft">Gebuchte Wochen, die vorbei sind. Sie zählen erst zur Steuer, wenn die Rechnung da ist oder du „Ist bezahlt“ bestätigst.</p>
 <ul class="eingang">
   {%- for a in offene_buchungen %}
@@ -53,7 +53,7 @@
 <p class="hinweis"><a href="{{ basis }}/?jahr={{ jahr }}#pruefung">{{ fehlende }} Kalenderwoche(n) ohne Aufenthalt in {{ jahr }}</a> – nachtragen oder bestätigen.</p>
 {% endif %}
 
-<h2>Holen</h2>
+<h2>{{ symbol("holen") }} Holen</h2>
 <ul class="quellen">
   <li><a class="knopf" href="{{ basis }}/gmail" data-laedt>Gmail</a>
     <span class="gedaempft">{% if gmail.verbunden %}Buchungsbestätigungen und Rechnungen aus dem Postfach{% else %}noch nicht verbunden (<a href="{{ basis }}/system#gmail">System</a>){% endif %}</span></li>

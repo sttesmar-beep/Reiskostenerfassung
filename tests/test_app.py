@@ -23,7 +23,7 @@ def test_startseite_nach_anmeldung(tmp_path: Path) -> None:
     antwort = c.get("/")
     assert antwort.status_code == 200
     assert "text/html" in antwort.headers["content-type"]
-    assert "<h1>Übersicht</h1>" in antwort.text
+    assert "Übersicht</h1>" in antwort.text and '<svg class="symbol"' in antwort.text
     assert "<title>Übersicht – Reisekosten</title>" in antwort.text  # kein doppelter Titel
     assert 'action="/reisekosten/abmelden"' in antwort.text
 
