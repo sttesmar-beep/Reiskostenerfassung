@@ -1,4 +1,7 @@
+import re
 from pathlib import Path
+
+import pytest
 
 from reisekosten.app import gesundheit
 from reisekosten.seiten import rendere
@@ -75,13 +78,16 @@ def test_vorlagen_maskieren_sonderzeichen() -> None:
         assert "<script>" not in html
 
 
-def test_anmeldeseite_wie_ci(tmp_path: Path) -> None:
-    """Wie der CI-Schritt „Start- und Seitenprüfung“ (pruefung.yml): Überschrift mit Symbol."""
-    import re
+ANMELDEN_MUSTER = r"<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>"  # wie im CI-Schritt „Start- und Seitenprüfung“
 
+
+def test_anmeldeseite_wie_ci(tmp_path: Path) -> None:
+    """Überschrift der Anmeldeseite mit Symbol – dieselbe Prüfung wie in der CI (läuft auch im Container)."""
     seite = client(erzeuge_app(tmp_path)).get("/anmelden").text
-    assert re.search(r"<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>", seite)
+    assert re.search(ANMELDEN_MUSTER, seite)
+
+
+@pytest.mark.repository  # .github liegt nicht im Container
+def test_ci_prueft_dasselbe_muster() -> None:
     ci = Path(__file__).parents[1] / ".github" / "workflows" / "pruefung.yml"
-    assert '"<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>"' in ci.read_text(
-        "utf-8"
-    )  # Muster an beiden Stellen gleich
+    assert f'grep -qE "{ANMELDEN_MUSTER}"' in ci.read_text("utf-8")

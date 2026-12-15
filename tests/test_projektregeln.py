@@ -1,5 +1,6 @@
 """Projektregeln als Tests, damit sie nicht vergessen werden (siehe CLAUDE.md)."""
 
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -91,3 +92,44 @@ def test_jede_steuerregel_hat_einen_test() -> None:
     assert len(regeln) >= 25
     ohne_test = sorted(r for r in regeln - set(_REGELN_OHNE_RECHNUNG) if r not in tests)
     assert ohne_test == []
+
+
+# Liegen nicht im Container (.dockerignore lässt nur pyproject.toml, uv.lock, README.md, src/, tests/ durch)
+_NUR_IM_REPOSITORY = {
+    ".github",
+    ".gitignore",
+    ".dockerignore",
+    "Dockerfile",
+    "deploy",
+    "docs",
+    "tools",
+    ".git",
+}
+
+
+def _hat_repository_marker(knoten: ast.AST) -> bool:
+    return "pytest.mark.repository" in ast.unparse(knoten)
+
+
+def test_repository_dateien_nur_in_markierten_tests() -> None:
+    """Tests, die Dateien nur aus dem Repository lesen, brauchen @pytest.mark.repository – sonst scheitert der
+    Update-Lauf im Container (so geschehen am 15.12.2026 mit .github/workflows/pruefung.yml)."""
+    verstoesse = []
+    for datei in sorted((WURZEL / "tests").glob("test_*.py")):
+        baum = ast.parse(datei.read_text("utf-8"))
+        modul_markiert = any(
+            isinstance(k, ast.Assign) and any(getattr(z, "id", "") == "pytestmark" for z in k.targets)
+            and _hat_repository_marker(k.value)
+            for k in baum.body
+        )  # fmt: skip
+        if modul_markiert:
+            continue
+        for k in baum.body:
+            if not (isinstance(k, ast.FunctionDef) and k.name.startswith("test_")):
+                continue
+            if any(_hat_repository_marker(d) for d in k.decorator_list):
+                continue
+            texte = {c.value for c in ast.walk(k) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+            if texte & _NUR_IM_REPOSITORY:
+                verstoesse.append(f"{datei.name}::{k.name}")
+    assert verstoesse == []
