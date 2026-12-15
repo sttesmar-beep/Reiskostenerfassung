@@ -73,3 +73,15 @@ def test_vorlagen_maskieren_sonderzeichen() -> None:
     for text in GEMEINE_TEXTE:
         html = rendere("anmelden.html", titel="T", fehler=text + "<script>", ziel="/x", basis="")
         assert "<script>" not in html
+
+
+def test_anmeldeseite_wie_ci(tmp_path: Path) -> None:
+    """Wie der CI-Schritt „Start- und Seitenprüfung“ (pruefung.yml): Überschrift mit Symbol."""
+    import re
+
+    seite = client(erzeuge_app(tmp_path)).get("/anmelden").text
+    assert re.search(r"<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>", seite)
+    ci = Path(__file__).parents[1] / ".github" / "workflows" / "pruefung.yml"
+    assert '"<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>"' in ci.read_text(
+        "utf-8"
+    )  # Muster an beiden Stellen gleich

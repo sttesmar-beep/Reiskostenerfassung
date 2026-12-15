@@ -42,6 +42,6 @@ jobs:
           uv run python -m reisekosten > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/reisekosten/gesundheit && break; sleep 1; done
           curl -sf http://127.0.0.1:8765/reisekosten/gesundheit
-          curl -sf http://127.0.0.1:8765/reisekosten/anmelden | grep -q "<h1>Anmelden</h1>"
+          curl -sf http://127.0.0.1:8765/reisekosten/anmelden | grep -qE "<h1>(<svg[^>]*>.*</svg> )?Anmelden</h1>"
           kill %1 || true
           cat "$RUNNER_TEMP/server.log"
