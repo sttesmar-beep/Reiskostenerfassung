@@ -1,13 +1,15 @@
 {% extends "basis.html" %}
 {% block inhalt %}
 {% set ziel = basis ~ ("/aufenthalte/" ~ aufenthalt.id if aufenthalt else "/aufenthalte") %}
+{#- Buchungsbestätigung (vorläufig) oder Rechnung: bestimmt den Wortlaut beim Entwurf #}
+{% set quelle = "Buchungsbestätigung" if buchung else "Rechnung" %}
 <h1>{% if aufenthalt %}{{ aufenthalt.anreise | wochentag }} {{ aufenthalt.anreise | datum }} – {{ aufenthalt.abreise | wochentag }} {{ aufenthalt.abreise | datum }}{% else %}Neue Woche am Arbeitsort{% endif %}</h1>
 {% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
 {% if hinweise %}<div class="hinweis"><ul>{% for h in hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
 
 {% if not aufenthalt and not entwurf %}
 <form method="post" action="{{ basis }}/rechnungen" enctype="multipart/form-data" class="zeile kein-druck">
-  <label>Aus Hotelrechnung ausfüllen (PDF oder Foto)
+  <label>Aus Hotelrechnung oder Buchungsbestätigung ausfüllen (PDF oder Foto)
     <input type="file" name="datei" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic" required>
     <small>Daten, Hotel und Kosten werden vorgeschlagen – du prüfst und bestätigst. Fotos und Scans werden per Texterkennung gelesen (einige Sekunden).</small>
   </label>
@@ -16,7 +18,8 @@
 {% endif %}
 {% if entwurf %}
 <div class="hinweis">
-  <strong>Aus der Rechnung „{{ entwurf.originalname }}“ ausgefüllt – bitte prüfen.</strong>
+  <strong>Aus der {{ quelle }} „{{ entwurf.originalname }}“ ausgefüllt – bitte prüfen.</strong>
+  {%- if buchung %}<br>Eine Buchung ist vorläufig: Sie erscheint in Planung und Kosten, zählt aber erst zur Steuer, wenn die Hotelrechnung sie ersetzt oder du „Ist bezahlt“ bestätigst.{% endif %}
   {% if rechnung_hinweise %}<ul>{% for h in rechnung_hinweise %}<li>{{ h }}</li>{% endfor %}</ul>{% endif %}
 </div>
 {% endif %}
@@ -31,8 +34,24 @@
 {% endif %}
 {% endif %}
 
+{% if aufenthalt and aufenthalt.stand == "gebucht" %}
+<div class="hinweis kein-druck" id="stand">
+  <p><strong>Gebucht – vorläufig.</strong> Diese Woche zählt erst zur Steuer, wenn die Hotelrechnung die Buchung
+    ersetzt (Rechnung über den <a href="{{ basis }}/eingang">Eingang</a> oder „Neue Woche“ hochladen) oder du sie als bezahlt bestätigst.
+    {%- if aufenthalt.storno_bis %}<br><span class="storno{% if storno_tage is not none and storno_tage <= 7 %} bald{% endif %}">Kostenlos stornierbar bis {{ aufenthalt.storno_bis | zeit }}{% if storno_tage is not none %} ({% if storno_tage == 0 %}heute{% else %}noch {{ storno_tage }} Tag{% if storno_tage > 1 %}e{% endif %}{% endif %}){% else %} (vorbei){% endif %}</span>{% endif %}</p>
+  <form method="post" action="{{ ziel }}/abgerechnet" class="inline"><button type="submit" class="leise">Ist bezahlt – als abgerechnet übernehmen</button></form>
+  <details>
+    <summary>Storniert</summary>
+    <form method="post" action="{{ ziel }}/storniert" class="zeile" data-rueckfrage="Buchung storniert: Woche mit Buchungsbestätigung entfernen?">
+      <label class="haken"><input type="checkbox" name="bestaetigt" value="1" required><span>Ja, storniert – Woche und Buchungsbestätigung entfernen</span></label>
+      <button type="submit" class="gefahr">Storniert</button>
+    </form>
+  </details>
+</div>
+{% endif %}
+
 {% if aufenthalt %}
-<h2 id="ergebnis">Ergebnis</h2>
+<h2 id="ergebnis">Ergebnis{% if aufenthalt.stand == "gebucht" %} (vorläufig){% endif %}</h2>
 <div class="tabelle">
 <table>
   <thead><tr><th>Datum</th><th>Posten</th><th class="zahl">Betrag</th></tr></thead>
@@ -56,6 +75,16 @@
   </label>
   <label class="breit">Unterkunft (Hotel)
     <input name="unterkunft" value="{{ werte.unterkunft }}" maxlength="200">
+  </label>
+  <label>Stand
+    <select name="stand">
+      {%- for wert, text in staende.items() %}<option value="{{ wert }}"{% if werte.stand == wert %} selected{% endif %}>{{ text }}</option>{% endfor %}
+    </select>
+    <small>Gebucht = vorläufig, zählt erst mit der Hotelrechnung zur Steuer. Abgerechnet = Rechnung liegt vor oder ist bezahlt.</small>
+  </label>
+  <label>Kostenlos stornierbar bis
+    <input type="datetime-local" name="storno_bis" value="{{ werte.storno_bis }}">
+    <small>Optional – Erinnerung in Planung und Eingang.</small>
   </label>
   <label class="haken breit"><input type="checkbox" name="familienheimfahrt" value="1"{% if werte.familienheimfahrt == "1" %} checked{% endif %}>
     <span>Rückfahrt ist Familienheimfahrt (höchstens eine je Woche)</span></label>
@@ -82,44 +111,69 @@
     <small>Für die BahnCard-Amortisation (BC-03), optional.</small>
   </label>
   <label class="haken breit"><input type="checkbox" name="personen_hinweis" value="1"{% if werte.personen_hinweis == "1" %} checked{% endif %}>
-    <span>Rechnung für mehrere Personen (UK-04: nur Einzelzimmerkosten ansetzen)</span></label>
+    <span>Zimmer für mehrere Personen (UK-04: nur Einzelzimmerkosten ansetzen)</span></label>
   <label class="breit">Notiz
     <textarea name="notiz" rows="2" maxlength="500">{{ werte.notiz }}</textarea>
   </label>
   {%- if entwurf %}
   <input type="hidden" name="entwurf" value="{{ entwurf.id }}">
+  <input type="hidden" name="art" value="{{ 'buchung' if buchung else 'rechnung' }}">
   <div class="breit">
-    <h3>Hotelkosten laut Rechnung</h3>
+    <h3>{% if buchung %}Kosten laut Buchung (vorläufig){% else %}Hotelkosten laut Rechnung{% endif %}</h3>
     {% if zeilen %}{% include "_rechnungszeilen.html" %}{% else %}<p class="gedaempft">Keine Positionen erkannt – nach dem Anlegen von Hand ergänzen.</p>{% endif %}
   </div>
   {%- endif %}
   {%- if entwurf and zielwochen %}
+  {%- set passend = zielwochen | selectattr("0.id", "equalto", zielwoche) | list %}
+  {%- set ersetzbar = not buchung and zielwoche in buchungsbelege %}
   <div class="breit hinweis" id="zu-woche">
-    {%- for a, text in zielwochen if a.id == zielwoche %}
+    {%- for a, text in passend %}
+    {%- if ersetzbar %}
+    <p><strong>Passt zur gebuchten Woche {{ text }}</strong> – kommt hier die Rechnung zur Buchung? Dann ersetzt sie
+      deren vorläufige Beträge; die Buchungsbestätigung bleibt als Nachweis.</p>
+    {%- elif buchung %}
+    <p><strong>Passt zur vorhandenen Woche {{ text }}</strong> – z. B. eine weitere Nacht in einem anderen Hotel.
+      Dann nicht neu anlegen, sondern hier hinzufügen.</p>
+    {%- else %}
     <p><strong>Passt zur vorhandenen Woche {{ text }}</strong> – z. B. eine Extra-Rechnung für die City Tax.
       Dann nicht neu anlegen, sondern hier hinzufügen.</p>
+    {%- endif %}
+    {%- else %}
+    <p>Gehört {{ "die Buchung" if buchung else "die Rechnung" }} zu einer vorhandenen Woche? Dann hier wählen statt neu anlegen.</p>
     {%- endfor %}
-    <label>Zur Woche hinzufügen
+    <label>Woche
       <select name="ziel_woche">
         {%- if not zielwoche %}<option value="">– Woche wählen –</option>{% endif %}
         {%- for a, text in zielwochen %}
-        <option value="{{ a.id }}"{% if a.id == zielwoche %} selected{% endif %}>{{ text }}{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}</option>
+        <option value="{{ a.id }}"{% if a.id == zielwoche %} selected{% endif %}>{{ text }}{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}{% if a.stand == "gebucht" %} (gebucht){% endif %}</option>
         {%- endfor %}
       </select>
     </label>
-    <p><button type="submit" class="leise" formaction="{{ basis }}/entwuerfe/{{ entwurf.id }}/zu-woche" formnovalidate>Positionen und Beleg zu dieser Woche hinzufügen</button></p>
+    {%- if ersetzbar %}
+    <fieldset class="breit">
+      <legend>Welche Buchung ersetzt die Rechnung?</legend>
+      {%- for b in buchungsbelege[zielwoche] %}
+      <label class="haken"><input type="radio" name="ersetzt" value="{{ b.id }}"{% if loop.first %} checked{% endif %}><span>{{ b.originalname }}</span></label>
+      {%- endfor %}
+      <label class="haken"><input type="radio" name="ersetzt" value="alle"{% if not buchungsbelege[zielwoche] %} checked{% endif %}><span>alle bisherigen Kosten der Woche</span></label>
+    </fieldset>
+    <p><button type="submit" formaction="{{ basis }}/entwuerfe/{{ entwurf.id }}/ersetzt-buchung" formnovalidate>Buchung durch Rechnung ersetzen</button></p>
+    {%- endif %}
+    <label class="haken"><input type="checkbox" name="erweitern" value="1"{% if buchung %} checked{% endif %}>
+      <span>Woche auf Abfahrt und Ankunft oben erweitern, falls sie darüber hinausgehen</span></label>
+    <p><button type="submit" class="leise" formaction="{{ basis }}/entwuerfe/{{ entwurf.id }}/zu-woche" formnovalidate>{% if buchung %}Buchung{% else %}Positionen und Beleg{% endif %} zu dieser Woche hinzufügen</button></p>
   </div>
   {%- endif %}
-  <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% elif entwurf %}Woche mit Rechnung anlegen{% else %}Anlegen{% endif %}</button></p>
+  <p class="breit"><button type="submit">{% if aufenthalt %}Änderungen speichern{% elif entwurf and buchung %}Buchung anlegen{% elif entwurf %}Woche mit Rechnung anlegen{% else %}Anlegen{% endif %}</button></p>
 </form>
 {% if entwurf %}
-<form method="post" action="{{ basis }}/entwuerfe/{{ entwurf.id }}/loeschen" class="kein-druck" data-rueckfrage="Hochgeladene Rechnung verwerfen?">
-  <p><button type="submit" class="leise">Rechnung verwerfen</button></p>
+<form method="post" action="{{ basis }}/entwuerfe/{{ entwurf.id }}/loeschen" class="kein-druck" data-rueckfrage="{{ quelle }} verwerfen?">
+  <p><button type="submit" class="leise">{{ quelle }} verwerfen</button></p>
 </form>
 {% endif %}
 
 {% if aufenthalt %}
-<h2 id="kosten">Hotelkosten laut Rechnung</h2>
+<h2 id="kosten">Hotelkosten{% if aufenthalt.stand == "gebucht" %} laut Buchung (vorläufig){% endif %}</h2>
 {% if aufenthalt.positionen %}
 <div class="tabelle">
 <table>
@@ -148,7 +202,7 @@
 {% if belege %}
 <ul>
   {%- for b in belege %}
-  <li><a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a> <small>({{ (b.groesse / 1024) | round(0) | int }} KB)</small>
+  <li><a href="{{ basis }}/belege/{{ b.id }}" target="_blank" rel="noopener">{{ b.originalname }}</a> <small>({{ (b.groesse / 1024) | round(0) | int }} KB{% if b.buchung %} · Buchungsbestätigung{% endif %})</small>
     {%- if b.typ != "image/heic" %} <a class="knopf leise-link" href="{{ basis }}/belege/{{ b.id }}/auslesen#vorschlag">Kosten auslesen</a>{% endif %}
     <form method="post" action="{{ basis }}/belege/{{ b.id }}/loeschen" class="inline" data-rueckfrage="Beleg endgültig löschen?"><button type="submit" class="leise">Löschen</button></form></li>
   {%- endfor %}

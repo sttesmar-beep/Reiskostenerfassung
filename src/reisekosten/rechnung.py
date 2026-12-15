@@ -14,7 +14,7 @@ import io
 import logging
 import re
 from dataclasses import dataclass, field, replace
-from datetime import date
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from reisekosten.berechnung import Positionsart
@@ -126,6 +126,8 @@ class Vorschlag:
     positionen: list[Position] = field(default_factory=list)
     hinweise: list[str] = field(default_factory=list)
     notiz: str = ""  # Vorschlag für die Notiz der Woche (z. B. Buchungsnummer, Stornofrist)
+    buchung: bool = False  # Buchungsbestätigung (vorläufig), keine Rechnung
+    storno_bis: datetime | None = None  # kostenlos stornierbar bis
 
     @property
     def naechte(self) -> int | None:
@@ -497,7 +499,7 @@ def _preisangaben(zeilen: list[str]) -> list[tuple[str, Decimal]]:
 
 
 def _lies_booking(text: str) -> Vorschlag:
-    v = Vorschlag()
+    v = Vorschlag(buchung=True)
     zeilen = [z.strip() for z in text.splitlines() if z.strip()]
     if h := _B_HOTEL.search(text):
         v.hotel = " ".join(h.group(1).split())[:100]
@@ -543,11 +545,14 @@ def _lies_booking(text: str) -> Vorschlag:
         frist = _datum_wort(s.group(2), s.group(3), s.group(4))
         if frist:
             teile.append(f"kostenlos stornierbar bis {frist:%d.%m.%Y} {s.group(1)}")
+            stunde, minute = (int(x) for x in s.group(1).split(":"))
+            if stunde < 24 and minute < 60:
+                v.storno_bis = datetime.combine(frist, time(stunde, minute))
     v.notiz = " – ".join(teile)
 
     v.hinweise.append(
-        "Buchungsbestätigung, keine Rechnung: Beträge sind vorläufig – die Hotelrechnung später an diese "
-        "Woche hängen und die Beträge abgleichen."
+        "Buchungsbestätigung, keine Rechnung: Beträge sind vorläufig. Kommt die Hotelrechnung, ersetzt sie "
+        "die Beträge dieser Buchung."
     )
     if _B_FRUEHSTUECK_EXTRA.search(text) and not inkl:
         v.hinweise.append("Frühstück nicht im Preis enthalten.")

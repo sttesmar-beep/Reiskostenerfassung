@@ -16,6 +16,7 @@ from reisekosten.berechnung import (
     Fahrtkostenvariante,
     Grunddaten,
     Positionsart,
+    Stand,
     pruefe_aufenthalt,
 )
 
@@ -80,11 +81,12 @@ def speichere_grunddaten(db: sqlite3.Connection, g: Grunddaten) -> None:
 
 def _positionen(db: sqlite3.Connection, aufenthalt_id: int) -> tuple[Belegposition, ...]:
     zeilen = db.execute(
-        "SELECT id, art, betrag, naechte FROM belegposition WHERE aufenthalt_id = ? ORDER BY id",
+        "SELECT id, art, betrag, naechte, beleg_id FROM belegposition WHERE aufenthalt_id = ? ORDER BY id",
         (aufenthalt_id,),
     )
     return tuple(
-        Belegposition(Positionsart(z["art"]), Decimal(z["betrag"]), z["naechte"], z["id"]) for z in zeilen
+        Belegposition(Positionsart(z["art"]), Decimal(z["betrag"]), z["naechte"], z["id"], z["beleg_id"])
+        for z in zeilen
     )
 
 
@@ -104,6 +106,8 @@ def _aufenthalt(db: sqlite3.Connection, z: sqlite3.Row) -> Aufenthalt:
         unterkunft_name=z["unterkunft"],
         notiz=z["notiz"],
         vergleichspreis=_dez(z["vergleichspreis"]),
+        stand=Stand(z["stand"]),
+        storno_bis=None if z["storno_bis"] is None else datetime.fromisoformat(z["storno_bis"]),
     )
 
 
@@ -133,15 +137,17 @@ def speichere_aufenthalt(db: sqlite3.Connection, a: Aufenthalt) -> int:
         str(a.erstattung_arbeitgeber),
         None if a.vergleichspreis is None else str(a.vergleichspreis),
         int(a.personen_hinweis),
+        a.stand.value,
+        None if a.storno_bis is None else a.storno_bis.isoformat(timespec="minutes"),
     )
     spalten = (
         "anreise, abreise, unterkunft, notiz, familienheimfahrt, buerotage, km_arbeitsweg,"
         " gestellt_fruehstueck, gestellt_mittag_abend, erstattung_arbeitgeber, vergleichspreis,"
-        " personen_hinweis"
+        " personen_hinweis, stand, storno_bis"
     )
     if a.id == 0:
         cur = db.execute(
-            f"INSERT INTO aufenthalt ({spalten}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608  # sql-erlaubt: feste Spaltennamen
+            f"INSERT INTO aufenthalt ({spalten}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",  # noqa: S608  # sql-erlaubt: feste Spaltennamen
             werte,
         )
         return int(cur.lastrowid or 0)
@@ -161,9 +167,30 @@ def loesche_aufenthalt(db: sqlite3.Connection, aufenthalt_id: int) -> list[str]:
 
 def fuege_position_hinzu(db: sqlite3.Connection, aufenthalt_id: int, p: Belegposition) -> None:
     db.execute(
-        "INSERT INTO belegposition (aufenthalt_id, art, betrag, naechte) VALUES (?, ?, ?, ?)",
-        (aufenthalt_id, p.art.value, str(p.betrag), p.naechte),
+        "INSERT INTO belegposition (aufenthalt_id, art, betrag, naechte, beleg_id) VALUES (?, ?, ?, ?, ?)",
+        (aufenthalt_id, p.art.value, str(p.betrag), p.naechte, p.beleg_id),
     )
+
+
+def loesche_positionen_von(db: sqlite3.Connection, aufenthalt_id: int, beleg_id: int | None) -> int:
+    """Entfernt die Positionen, die aus einem Beleg stammen (None: alle der Woche); gibt die Anzahl zurück."""
+    if beleg_id is None:
+        cur = db.execute("DELETE FROM belegposition WHERE aufenthalt_id = ?", (aufenthalt_id,))
+    else:
+        cur = db.execute(
+            "DELETE FROM belegposition WHERE aufenthalt_id = ? AND beleg_id = ?", (aufenthalt_id, beleg_id)
+        )
+    return cur.rowcount
+
+
+def setze_stand(db: sqlite3.Connection, aufenthalt_id: int, stand: Stand) -> None:
+    """Abgerechnet: die Stornofrist ist dann ohne Bedeutung und wird entfernt."""
+    if stand == Stand.ABGERECHNET:
+        db.execute(
+            "UPDATE aufenthalt SET stand = ?, storno_bis = NULL WHERE id = ?", (stand.value, aufenthalt_id)
+        )
+    else:
+        db.execute("UPDATE aufenthalt SET stand = ? WHERE id = ?", (stand.value, aufenthalt_id))
 
 
 def loesche_position(db: sqlite3.Connection, aufenthalt_id: int, position_id: int) -> None:
@@ -216,6 +243,7 @@ class Beleg:
     typ: str
     groesse: int
     hochgeladen: str
+    buchung: bool = False  # Buchungsbestätigung (vorläufig), keine Rechnung
 
 
 def _beleg(z: sqlite3.Row) -> Beleg:
@@ -228,14 +256,25 @@ def _beleg(z: sqlite3.Row) -> Beleg:
         z["typ"],
         z["groesse"],
         z["hochgeladen"],
+        bool(z["buchung"]),
     )
 
 
 def lege_beleg_an(db: sqlite3.Connection, b: Beleg) -> int:
     cur = db.execute(
-        "INSERT INTO beleg (aufenthalt_id, bahncard_id, datei, originalname, typ, groesse, hochgeladen)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (b.aufenthalt_id, b.bahncard_id, b.datei, b.originalname, b.typ, b.groesse, b.hochgeladen),
+        "INSERT INTO beleg (aufenthalt_id, bahncard_id, datei, originalname, typ, groesse, hochgeladen,"
+        " buchung)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            b.aufenthalt_id,
+            b.bahncard_id,
+            b.datei,
+            b.originalname,
+            b.typ,
+            b.groesse,
+            b.hochgeladen,
+            int(b.buchung),
+        ),
     )
     return int(cur.lastrowid or 0)
 
@@ -258,14 +297,25 @@ def loesche_beleg(db: sqlite3.Connection, beleg_id: int) -> None:
 
 def lege_entwurf_an(db: sqlite3.Connection, b: Beleg) -> int:
     cur = db.execute(
-        "INSERT INTO entwurf (datei, originalname, typ, groesse, hochgeladen) VALUES (?, ?, ?, ?, ?)",
-        (b.datei, b.originalname, b.typ, b.groesse, b.hochgeladen),
+        "INSERT INTO entwurf (datei, originalname, typ, groesse, hochgeladen, buchung)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (b.datei, b.originalname, b.typ, b.groesse, b.hochgeladen, int(b.buchung)),
     )
     return int(cur.lastrowid or 0)
 
 
 def _entwurf(z: sqlite3.Row) -> Beleg:
-    return Beleg(z["id"], None, None, z["datei"], z["originalname"], z["typ"], z["groesse"], z["hochgeladen"])
+    return Beleg(
+        z["id"],
+        None,
+        None,
+        z["datei"],
+        z["originalname"],
+        z["typ"],
+        z["groesse"],
+        z["hochgeladen"],
+        bool(z["buchung"]),
+    )
 
 
 def liste_entwuerfe(db: sqlite3.Connection) -> list[Beleg]:
@@ -281,9 +331,9 @@ def loesche_entwurf(db: sqlite3.Connection, entwurf_id: int) -> None:
     db.execute("DELETE FROM entwurf WHERE id = ?", (entwurf_id,))
 
 
-def entwurf_zuordnen(db: sqlite3.Connection, entwurf: Beleg, aufenthalt_id: int) -> int:
-    """Macht aus dem Entwurf einen Beleg der Woche (gleiche Datei)."""
-    beleg_id = lege_beleg_an(db, replace(entwurf, id=0, aufenthalt_id=aufenthalt_id))
+def entwurf_zuordnen(db: sqlite3.Connection, entwurf: Beleg, aufenthalt_id: int, buchung: bool) -> int:
+    """Macht aus dem Entwurf einen Beleg der Woche (gleiche Datei); gibt die Beleg-ID zurück."""
+    beleg_id = lege_beleg_an(db, replace(entwurf, id=0, aufenthalt_id=aufenthalt_id, buchung=buchung))
     loesche_entwurf(db, entwurf.id)
     return beleg_id
 

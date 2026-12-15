@@ -49,7 +49,7 @@ def _seite(request: Request, status: int = 200, **werte: Any) -> HTMLResponse:
 def _meldung(uebernommen: int, fehler: int) -> str:
     teile = []
     if uebernommen:
-        teile.append(f"{uebernommen} Rechnung(en) übernommen – unter „Übersicht“ als Entwurf zum Prüfen.")
+        teile.append(f"{uebernommen} Rechnung(en) übernommen – im „Eingang“ zum Prüfen.")
     if fehler:
         teile.append(f"{fehler} Datei(en) konnten nicht übernommen werden.")
     return " ".join(teile)

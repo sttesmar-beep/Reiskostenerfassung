@@ -48,19 +48,26 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Schneller: unter „Neue Woche“ die Hotelrechnung (PDF oder Foto) hochladen – Daten, Hotel und Kosten werden
    vorgeschlagen, du prüfst und legst an. Bei vorhandenen Belegen: „Kosten auslesen“. Fotos und Scans liest die
    Texterkennung (tesseract); lokal dafür `sudo apt-get install tesseract-ocr tesseract-ocr-deu poppler-utils`.
-   **Drive**: Rechnungen aus dem freigegebenen Google-Drive-Ordner auswählen und übernehmen; sie erscheinen in
-   der Übersicht als Entwurf. **Gmail**: je Mail „Als Buchung übernehmen“ (Buchungsbestätigung, auch ohne
-   Anhang; Woche wird vorausgefüllt und steht danach in der Planung) oder „Als Rechnung übernehmen“ (Anhang).
+   **Eingang**: alles Offene an einer Stelle – neue Buchungen und Rechnungen (aus Gmail, Drive oder hochgeladen),
+   gebuchte Wochen, deren Rechnung fehlt, und Stornofristen. **Drive**: Rechnungen aus dem freigegebenen
+   Google-Drive-Ordner übernehmen. **Gmail**: je Mail „Als Buchung übernehmen“ (Buchungsbestätigung, auch ohne
+   Anhang) oder „Als Rechnung übernehmen“ (Anhang).
+   **Buchung oder Rechnung**: Eine Buchung legt die Woche als „gebucht“ an (vorläufig, mit Stornofrist) – sie
+   steht in Planung und Kosten, zählt aber noch nicht zur Steuer. Kommt die Hotelrechnung, wählt man bei ihr
+   „Buchung durch Rechnung ersetzen“: die vorläufigen Beträge werden ersetzt, die Woche ist „abgerechnet“.
+   Ohne Rechnung (Vorauszahlung): in der Woche „Ist bezahlt“. Storniert: in der Woche „Storniert“. Eine zweite
+   Buchung (weitere Nacht) lässt sich zur Woche hinzufügen und erweitert sie.
    Einrichtung in der App unter „System“ (Schlüssel/Client hochladen, Ordner, Verbinden), Schritte bei Google:
    `docs/betrieb.md`.
    Extra-Rechnung (z. B. City Tax): hochladen und „zu dieser Woche hinzufügen“ wählen. Doppelt hochgeladene
    Rechnungen werden gemeldet.
    **Prüfung** in der Übersicht: sich überschneidende Wochen werden abgelehnt bzw. gemeldet; Kalenderwochen ohne
-   Aufenthalt (z. B. Urlaub) mit Grund per „Stimmt so“ bestätigen.
+   Aufenthalt (z. B. Urlaub) mit Grund per „Stimmt so“ bestätigen, auch mehrere auf einmal; außerdem Hinweise zu
+   unvollständigen Grunddaten, gebuchten Wochen ohne Rechnung und zur BahnCard.
 3. **Kosten**: was du tatsächlich bezahlt hast (ohne Steuerwerte), nach Monaten und Wochen, mit Durchschnitt je Nacht.
-   Schon gebuchte Wochen einfach mit Anreise in der Zukunft und gebuchtem Preis anlegen – sie erscheinen als „geplant“.
-4. **Planung**: die nächsten 3/6/12 Monate als Kalender oder Liste – je Woche gebucht, ohne Preis, frei (Urlaub)
-   oder fehlt.
+   Gebuchte Wochen (Stand „gebucht“) erscheinen getrennt als „gebucht (vorläufig)“.
+4. **Planung**: die nächsten 3/6/12 Monate als Kalender oder Liste – je Woche gebucht, abgerechnet, ohne Preis,
+   frei (Urlaub) oder fehlt; nahe Stornofristen sind markiert.
    Fehlende Woche direkt anlegen (Tage und Zeiten wie zuletzt) oder als „Frei“ mit Grund markieren, auch im Voraus.
    Blättern mit „‹ früher“ / „später ›“ (um den gewählten Zeitraum) oder auf dem Handy durch Wischen.
 5. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.

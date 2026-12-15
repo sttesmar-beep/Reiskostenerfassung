@@ -110,7 +110,7 @@ def test_woche_aus_rechnung_anlegen(c: TestClient, tmp_path: Path) -> None:
     assert 'value="ibis budget Musterstadt Ost"' in seite
     assert 'value="166,95"' in seite
     assert "Uhrzeiten stehen nicht auf der Rechnung" in seite
-    assert "rechnung.pdf" in c.get("/").text  # nicht verloren, solange nicht angelegt
+    assert "rechnung.pdf" in c.get("/eingang").text  # nicht verloren, solange nicht angelegt
     formular = {
         "anreise": "2026-09-21T06:00",
         "abreise": "2026-09-24T20:00",
@@ -345,7 +345,10 @@ def test_neue_woche_aus_extra_rechnung_wird_abgelehnt(c: TestClient) -> None:
     nr = _hochladen(c, rechnungen.NUR_CITY_TAX)
     antwort = c.post("/aufenthalte", data=WOCHE_DEZEMBER | {"entwurf": str(nr)})
     assert antwort.status_code == 400
-    assert "überschneidet sich" in antwort.text and "Zur Woche hinzufügen" in antwort.text
+    assert (
+        "überschneidet sich" in antwort.text
+        and "Positionen und Beleg zu dieser Woche hinzufügen" in antwort.text
+    )
 
 
 def test_doppelte_rechnung_wird_erkannt(c: TestClient) -> None:

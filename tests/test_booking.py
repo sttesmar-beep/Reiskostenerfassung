@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from reisekosten import rechnung, textpdf
@@ -26,6 +26,7 @@ def test_booking_bestaetigung() -> None:  # UK-03, UK-05
     ]
     assert v.gesamt == Decimal("130.26") and v.summe == v.gesamt
     assert v.notiz == "Booking.com 1234567890 – kostenlos stornierbar bis 07.03.2027 23:59"
+    assert v.buchung and v.storno_bis == datetime.fromisoformat("2027-03-07T23:59")
     assert any("Buchungsbestätigung" in h and "Rechnung" in h for h in v.hinweise)
     assert any("Frühstück nicht im Preis" in h for h in v.hinweise)
     assert any("vor Ort" in h and "4,00" in h for h in v.hinweise)
@@ -64,3 +65,9 @@ def test_andere_texte_unveraendert() -> None:
     """Ohne die Merkmale von Booking.com bleibt es beim allgemeinen Leser."""
     v = rechnung.lies_rechnung(BOOKING.replace("Booking.com", "Portal"))
     assert v.notiz == ""
+    assert not v.buchung and v.storno_bis is None
+
+
+def test_booking_unmoegliche_stornozeit() -> None:
+    v = rechnung.lies_rechnung(BOOKING.replace("bis um 23:59 Uhr", "bis um 25:61 Uhr"))
+    assert v.storno_bis is None  # Notiz übernimmt den Text, die Frist bleibt leer

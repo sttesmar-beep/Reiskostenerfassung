@@ -80,7 +80,13 @@ async def gmail_seite(request: Request, db: Db) -> HTMLResponse:
 
 
 def _als_entwurf(
-    request: Request, db: sqlite3.Connection, kennung: str, name: str, inhalt: bytes, eingang: str
+    request: Request,
+    db: sqlite3.Connection,
+    kennung: str,
+    name: str,
+    inhalt: bytes,
+    eingang: str,
+    buchung: bool,
 ) -> int:
     """Legt die Datei als Entwurf an und merkt sich die Kennung (beides oder nichts)."""
     jetzt: datetime = request.app.state.uhr()
@@ -91,7 +97,7 @@ def _als_entwurf(
     zeit = jetzt.isoformat(timespec="seconds")
     try:
         with transaktion(db):
-            neu = lege_entwurf_an(db, Beleg(0, None, None, relativ, name, mime, groesse, zeit))
+            neu = lege_entwurf_an(db, Beleg(0, None, None, relativ, name, mime, groesse, zeit, buchung))
             merke_gmail(db, DriveEintrag(kennung, name, "uebernommen", zeit))
     except sqlite3.IntegrityError:  # gleichzeitig schon übernommen
         belege.loesche_dateien(datenverzeichnis, [relativ])
@@ -105,12 +111,12 @@ def _buchung(request: Request, db: sqlite3.Connection, q: Gmail, nachricht_id: s
     pdf = textpdf.pdf_aus_text("Mail aus Gmail", kopf + q.mailtext(nachricht_id))
     betreff = " ".join("".join(z for z in n.betreff if z <= "\uffff").split())  # ohne Emoji
     name = f"Mail {n.datum} {betreff}"[:200].strip() + ".pdf"
-    return _als_entwurf(request, db, f"{nachricht_id}:mail", name, pdf, n.datum)
+    return _als_entwurf(request, db, f"{nachricht_id}:mail", name, pdf, n.datum, buchung=True)
 
 
 def _rechnung(request: Request, db: sqlite3.Connection, q: Gmail, anhang_id: str) -> int:
     a, n = q.anhang(anhang_id)  # nur Anhänge, die es in Gmail wirklich gibt
-    return _als_entwurf(request, db, anhang_id, a.name, q.lade(anhang_id), n.datum)
+    return _als_entwurf(request, db, anhang_id, a.name, q.lade(anhang_id), n.datum, buchung=False)
 
 
 async def _uebernimm(request: Request, db: sqlite3.Connection, kennung: str, art: str) -> Response:

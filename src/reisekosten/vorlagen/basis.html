@@ -20,8 +20,9 @@
   {%- if not export and aktiv is defined and aktiv %}
   <nav class="haupt" aria-label="Hauptmenü">
     <ul>
-      {%- for ziel, vorlage, text in [("/", "start.html", "Übersicht"), ("/planung", "planung.html", "Planung"), ("/aufenthalte/neu", "aufenthalt.html", "Neue Woche"), ("/kosten", "kosten.html", "Kosten"), ("/bahncard", "bahncard.html", "BahnCard"), ("/drive", "drive.html", "Drive"), ("/gmail", "gmail.html", "Gmail"), ("/grunddaten", "grunddaten.html", "Grunddaten"), ("/system", "system.html", "System")] %}
-      <li><a href="{{ basis }}{{ ziel }}"{% if aktiv == vorlage %} aria-current="page"{% endif %}>{{ text }}</a></li>
+      {#- Drive und Gmail sind Quellen des Eingangs und dort verlinkt #}
+      {%- for ziel, vorlagen, text in [("/", ["start.html"], "Übersicht"), ("/eingang", ["eingang.html", "drive.html", "gmail.html"], "Eingang"), ("/planung", ["planung.html"], "Planung"), ("/aufenthalte/neu", ["aufenthalt.html"], "Neue Woche"), ("/kosten", ["kosten.html"], "Kosten"), ("/bahncard", ["bahncard.html"], "BahnCard"), ("/grunddaten", ["grunddaten.html"], "Grunddaten"), ("/system", ["system.html"], "System")] %}
+      <li><a href="{{ basis }}{{ ziel }}"{% if aktiv in vorlagen %} aria-current="page"{% endif %}>{{ text }}</a></li>
       {%- endfor %}
     </ul>
   </nav>

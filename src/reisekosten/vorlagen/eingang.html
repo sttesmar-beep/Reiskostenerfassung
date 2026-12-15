@@ -1,0 +1,65 @@
+{% extends "basis.html" %}
+{%- macro woche(a) %}<a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>{% if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}{% endmacro %}
+{% block inhalt %}
+<h1>Eingang</h1>
+<p class="gedaempft">Was noch zu erledigen ist: neue Buchungen und Rechnungen zuordnen, fehlende Rechnungen nachreichen,
+  Stornofristen im Blick behalten.</p>
+
+{% if not anzahl %}
+<p class="hinweis" role="status">Nichts offen – alle Buchungen und Rechnungen sind zugeordnet.</p>
+{% endif %}
+
+{% if fristen %}
+<h2>Stornofristen</h2>
+<ul class="eingang">
+  {%- for a, tage in fristen %}
+  <li{% if tage <= storno_bald %} class="bald"{% endif %}>{{ woche(a) }}<br>
+    <span class="storno{% if tage <= storno_bald %} bald{% endif %}">Storno bis {{ a.storno_bis | zeit }} ({% if tage == 0 %}heute{% else %}noch {{ tage }} Tag{% if tage > 1 %}e{% endif %}{% endif %})</span></li>
+  {%- endfor %}
+</ul>
+{% endif %}
+
+{% if buchungen %}
+<h2>Neue Buchungen ({{ buchungen | length }})</h2>
+<ul class="eingang">
+  {%- for e in buchungen %}
+  <li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small class="gedaempft">({{ e.hochgeladen[:10] }})</small>
+    – als gebuchte Woche anlegen oder an eine Woche hängen</li>
+  {%- endfor %}
+</ul>
+{% endif %}
+
+{% if rechnungen %}
+<h2>Neue Rechnungen ({{ rechnungen | length }})</h2>
+<ul class="eingang">
+  {%- for e in rechnungen %}
+  <li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small class="gedaempft">({{ e.hochgeladen[:10] }})</small>
+    – Woche anlegen oder eine Buchung ersetzen</li>
+  {%- endfor %}
+</ul>
+{% endif %}
+
+{% if offene_buchungen %}
+<h2>Rechnung fehlt ({{ offene_buchungen | length }})</h2>
+<p class="gedaempft">Gebuchte Wochen, die vorbei sind. Sie zählen erst zur Steuer, wenn die Rechnung da ist oder du „Ist bezahlt“ bestätigst.</p>
+<ul class="eingang">
+  {%- for a in offene_buchungen %}
+  <li>{{ woche(a) }}</li>
+  {%- endfor %}
+</ul>
+{% endif %}
+
+{% if fehlende %}
+<p class="hinweis"><a href="{{ basis }}/?jahr={{ jahr }}#pruefung">{{ fehlende }} Kalenderwoche(n) ohne Aufenthalt in {{ jahr }}</a> – nachtragen oder bestätigen.</p>
+{% endif %}
+
+<h2>Holen</h2>
+<ul class="quellen">
+  <li><a class="knopf" href="{{ basis }}/gmail">Gmail</a>
+    <span class="gedaempft">{% if gmail.verbunden %}Buchungsbestätigungen und Rechnungen aus dem Postfach{% else %}noch nicht verbunden (<a href="{{ basis }}/system#gmail">System</a>){% endif %}</span></li>
+  <li><a class="knopf" href="{{ basis }}/drive">Drive</a>
+    <span class="gedaempft">{% if drive.schluessel and drive.ordner %}Rechnungen aus dem freigegebenen Ordner{% else %}noch nicht eingerichtet (<a href="{{ basis }}/system#drive">System</a>){% endif %}</span></li>
+  <li><a class="knopf" href="{{ basis }}/aufenthalte/neu">Hochladen</a>
+    <span class="gedaempft">Rechnung oder Buchung als PDF oder Foto</span></li>
+</ul>
+{% endblock %}

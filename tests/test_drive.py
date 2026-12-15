@@ -305,8 +305,8 @@ def test_liste_und_uebernehmen(c: TestClient, tmp_path: Path) -> None:
     seite = c.get(ziel).text
     assert "3 Rechnung(en) übernommen" in seite and "1 Datei(en) konnten nicht" in seite
     assert "Neu im Ordner (1)" in seite and "Bereits übernommen (3)" in seite
-    start = c.get("/").text
-    assert "Hochgeladene Rechnungen ohne Woche" in start and "Bliss.pdf" in start
+    start = c.get("/eingang").text  # offene Entwürfe stehen im Eingang
+    assert "Neue Rechnungen (3)" in start and "Bliss.pdf" in start
     # Ablage nach Jahr der Anreise (PDF-Text), Foto nach Änderungsjahr in Drive
     assert len(list((tmp_path / "belege" / "2026").iterdir())) == 2
     assert len(list((tmp_path / "belege" / "2025").iterdir())) == 1
@@ -318,7 +318,7 @@ def test_liste_und_uebernehmen(c: TestClient, tmp_path: Path) -> None:
 def test_kein_doppelter_import(c: TestClient, tmp_path: Path) -> None:
     _uebernehmen(c, "id_design-0001")
     assert _uebernehmen(c, "id_design-0001", "id_design-0001") == "/drive?uebernommen=0&fehlgeschlagen=0"
-    assert c.get("/").text.count(">Bliss.pdf<") == 1
+    assert c.get("/eingang").text.count(">Bliss.pdf<") == 1
     assert len(list((tmp_path / "belege").rglob("*.pdf"))) == 1
 
 

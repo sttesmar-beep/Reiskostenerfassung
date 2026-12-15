@@ -19,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData, UploadFile
 
-from reisekosten import belege, eingaben, export, pruefungen, rechnung
+from reisekosten import belege, eingaben, export, google_zugang, pruefungen, rechnung
 from reisekosten.berechnung import (
     POSITIONSART_TEXT,
     Aufenthalt,
@@ -31,6 +31,8 @@ from reisekosten.berechnung import (
     Grunddaten,
     Jahresauswertung,
     Positionsart,
+    Stand,
+    abgerechnet,
     berechne,
     dhf_verpflegungsende,
     kostenuebersicht,
@@ -63,7 +65,9 @@ from reisekosten.speicher import (
     loesche_beleg,
     loesche_entwurf,
     loesche_position,
+    loesche_positionen_von,
     nimm_bestaetigung_zurueck,
+    setze_stand,
     speichere_aufenthalt,
     speichere_grunddaten,
     transaktion,
@@ -130,13 +134,19 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
         return _nicht_gefunden(request)
     g = lade_grunddaten(db)
     alle = liste_aufenthalte(db)
-    ergebnis = berechne(alle, g)
+    heute = _heute(request)
+    ergebnis = berechne(alle, g)  # je Woche, auch gebuchte (vorläufig)
+    karten = liste_bahncards(db)
+    auswertung = _auswertung(berechne(abgerechnet(alle), g), jahr, g, karten)
     im_jahr = [a for a in alle if jahr in (a.anreise.year, a.abreise.year)]
     jahre = sorted(
         {_aktuelles_jahr(request), jahr} | {a.abreise.year for a in alle} | {a.anreise.year for a in alle}
     )
     bestaetigt = bestaetigte_wochen(db)
-    fehlend = pruefungen.fehlende_wochen(alle, g.dhf_beginn, jahr, _heute(request), bestaetigt)
+    fehlend = pruefungen.fehlende_wochen(alle, g.dhf_beginn, jahr, heute, bestaetigt)
+    weitere = pruefungen.weitere_hinweise(
+        alle, g, karten, jahr, heute, None if isinstance(auswertung, str) else auswertung
+    )
     belegzahl: dict[int, int] = {}
     for b in liste_belege(db):
         if b.aufenthalt_id is not None:
@@ -152,8 +162,10 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
         zeilen={a.id: _summen_je_aufenthalt(ergebnis, a.id) for a in im_jahr},
         hinweise=ergebnis.hinweise,
         belegzahl=belegzahl,
-        auswertung=_auswertung(ergebnis, jahr, g, liste_bahncards(db)),
-        entwuerfe=liste_entwuerfe(db),
+        auswertung=auswertung,
+        offen=_offen(db, alle, heute)["anzahl"],
+        weitere_hinweise=[h for h in weitere if not h.startswith("Grunddaten")],
+        stornofristen=pruefungen.stornofristen(alle, heute),
         ueberschneidungen=[
             (a, b) for a, b in pruefungen.ueberschneidungen(alle) if a in im_jahr or b in im_jahr
         ],
@@ -163,7 +175,52 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
             for mo, grund in bestaetigt.items()
             if mo.isocalendar().year == jahr
         ],
-        grunddaten_fehlen=g.dhf_beginn is None or g.km_familienheimfahrt is None or g.km_arbeitsweg is None,
+        grunddaten_luecken=pruefungen.grunddaten_luecken(g),
+    )
+
+
+# --- Eingang: alles, was noch zu erledigen ist ----------------------------------------------------------
+
+EINGANG_STORNO_TAGE = 14
+
+
+def _offen(db: Db, alle: list[Aufenthalt], heute: date) -> dict[str, Any]:
+    entwuerfe = liste_entwuerfe(db)
+    offene = pruefungen.offene_buchungen(alle, heute)
+    fristen = [
+        (a, tage)
+        for a in sorted(alle, key=lambda x: (x.storno_bis or x.anreise, x.id))
+        if (tage := pruefungen.storno_tage(a, heute)) is not None and tage <= EINGANG_STORNO_TAGE
+    ]
+    return {
+        "buchungen": [e for e in entwuerfe if e.buchung],
+        "rechnungen": [e for e in entwuerfe if not e.buchung],
+        "offene_buchungen": offene,
+        "fristen": fristen,
+        "anzahl": len(entwuerfe) + len(offene) + len(fristen),
+    }
+
+
+@router.get("/eingang")
+def eingang(request: Request, db: Db) -> HTMLResponse:
+    """Offene Buchungen und Rechnungen (Entwürfe), gebuchte Wochen ohne Rechnung, nahe Stornofristen und die
+    Quellen (Gmail, Drive, Hochladen) – nur lokale Daten, keine Anfrage an Google."""
+    alle = liste_aufenthalte(db)
+    heute = _heute(request)
+    g = lade_grunddaten(db)
+    fehlend = pruefungen.fehlende_wochen(
+        alle, g.dhf_beginn, heute.isocalendar().year, heute, bestaetigte_wochen(db)
+    )
+    return _seite(
+        request,
+        "eingang.html",
+        "Eingang",
+        **_offen(db, alle, heute),
+        fehlende=len(fehlend),
+        jahr=heute.isocalendar().year,
+        drive=google_zugang.drive_status(request, db),
+        gmail=google_zugang.gmail_status(request, db),
+        storno_bald=pruefungen.STORNO_BALD_TAGE,
     )
 
 
@@ -181,7 +238,7 @@ def kosten(request: Request, db: Db, jahr: int | None = None) -> HTMLResponse:
         "Kosten",
         jahr=jahr,
         jahre=jahre,
-        k=kostenuebersicht(alle, jahr, _heute(request)),
+        k=kostenuebersicht(alle, jahr),
     )
 
 
@@ -232,6 +289,28 @@ async def woche_bestaetigen(request: Request, db: Db, montag: str) -> Response:
     jetzt: datetime = request.app.state.uhr()
     bestaetige_woche(db, mo, grund, jetzt.isoformat(timespec="seconds"))
     return _weiter(request, _rueckweg(form, mo))
+
+
+@router.post("/wochen/bestaetigen")
+async def wochen_bestaetigen(request: Request, db: Db) -> Response:
+    """Mehrere Wochen ohne Aufenthalt auf einmal bestätigen (z. B. drei Wochen Urlaub)."""
+    form = await request.form()
+    await form.close()
+    try:
+        von, bis = _montag(_feld(form, "von")), _montag(_feld(form, "bis"))
+        grund = eingaben.text(_feld(form, "grund"), "Grund", 200)
+        try:
+            montage = pruefungen.zu_bestaetigen(liste_aufenthalte(db), von, bis, bestaetigte_wochen(db))
+        except ValueError as fehler:
+            raise Ungueltig(str(fehler)) from None
+    except Ungueltig as fehler:
+        return _seite(request, "fehler.html", "Wochen bestätigen", 400, meldung=str(fehler))
+    jetzt: datetime = request.app.state.uhr()
+    with transaktion(db):
+        for mo in montage:
+            bestaetige_woche(db, mo, grund, jetzt.isoformat(timespec="seconds"))
+    log.info("%d Wochen ohne Aufenthalt bestätigt", len(montage))
+    return _weiter(request, f"/?jahr={von.isocalendar().year}#pruefung")
 
 
 @router.post("/wochen/{montag}/zuruecknehmen")
@@ -319,8 +398,10 @@ def planung_seite(
         frueher=frueher and pfad(request, _planung_url(ansicht, monate, frueher)),
         spaeter=spaeter and pfad(request, _planung_url(ansicht, monate, spaeter)),
         heute_url=pfad(request, _planung_url(ansicht, monate, None)),
-        balken={w.montag: pruefungen.kalenderbalken(w, heute) for w in wochen},
-        kosten={a.id: wochenkosten(a, heute).summe for w in wochen for a in w.aufenthalte},
+        balken={w.montag: pruefungen.kalenderbalken(w) for w in wochen},
+        kosten={a.id: wochenkosten(a).summe for w in wochen for a in w.aufenthalte},
+        storno={a.id: pruefungen.storno_tage(a, heute) for w in wochen for a in w.aufenthalte},
+        storno_bald=pruefungen.STORNO_BALD_TAGE,
     )
 
 
@@ -396,6 +477,8 @@ _AUFENTHALT_FELDER = (
     "erstattung",
     "vergleichspreis",
     "personen_hinweis",
+    "stand",
+    "storno_bis",
 )
 
 
@@ -413,7 +496,18 @@ def _aufenthalt_werte(a: Aufenthalt) -> dict[str, str]:
         "erstattung": eingaben.zahl_de(a.erstattung_arbeitgeber) if a.erstattung_arbeitgeber else "",
         "vergleichspreis": eingaben.zahl_de(a.vergleichspreis),
         "personen_hinweis": "1" if a.personen_hinweis else "",
+        "stand": a.stand.value,
+        "storno_bis": a.storno_bis.isoformat(timespec="minutes") if a.storno_bis else "",
     }
+
+
+def _stand_nach_datum(werte: dict[str, str], heute: date) -> str:
+    """Vorschlag: in der Zukunft ist eine Woche gebucht, sonst abgerechnet (der Nutzer kann umstellen)."""
+    try:
+        kuenftig = date.fromisoformat(werte["anreise"][:10]) > heute
+    except (KeyError, ValueError):
+        kuenftig = False
+    return (Stand.GEBUCHT if kuenftig else Stand.ABGERECHNET).value
 
 
 def _tage_aus(werte: dict[str, str]) -> tuple[date, date] | None:
@@ -433,8 +527,11 @@ def _pruefe_ueberschneidung(db: Db, a: Aufenthalt) -> None:
 
 
 def _aufenthalt_aus_formular(
-    werte: dict[str, str], aufenthalt_id: int, positionen: tuple[Belegposition, ...]
+    werte: dict[str, str], aufenthalt_id: int, positionen: tuple[Belegposition, ...], heute: date
 ) -> Aufenthalt:
+    stand = werte["stand"] or _stand_nach_datum(werte, heute)
+    if stand not in {s.value for s in Stand}:
+        raise Ungueltig("Stand: bitte „gebucht“ oder „abgerechnet“ wählen.")
     a = Aufenthalt(
         id=aufenthalt_id,
         anreise=eingaben.zeitpunkt(werte["anreise"], "Anreise"),
@@ -455,10 +552,15 @@ def _aufenthalt_aus_formular(
         vergleichspreis=eingaben.betrag(werte["vergleichspreis"], "Vergleichspreis", leer_erlaubt=True),
         personen_hinweis=werte["personen_hinweis"] == "1",
         positionen=positionen,
+        stand=Stand(stand),
+        storno_bis=eingaben.zeitpunkt(werte["storno_bis"], "Stornofrist") if werte["storno_bis"] else None,
     )
-    if (a.abreise - a.anreise) > timedelta(days=60):
-        raise Ungueltig("Ein Aufenthalt darf höchstens 60 Tage lang sein – bitte je Woche erfassen.")
+    if (a.abreise - a.anreise) > timedelta(days=MAX_TAGE):
+        raise Ungueltig(f"Ein Aufenthalt darf höchstens {MAX_TAGE} Tage lang sein – bitte je Woche erfassen.")
     return a
+
+
+MAX_TAGE = 60
 
 
 def _vorschlag(alle: list[Aufenthalt], heute: datetime) -> dict[str, str]:
@@ -471,10 +573,12 @@ def _vorschlag(alle: list[Aufenthalt], heute: datetime) -> dict[str, str]:
             )
         )
         werte.update(notiz="", erstattung="", vergleichspreis=werte["vergleichspreis"], personen_hinweis="")
-        return werte
-    dienstag = heute.date() - timedelta(days=(heute.weekday() - 1) % 7)
-    an = datetime.combine(dienstag, datetime.min.time()).replace(hour=7)
-    return _aufenthalt_werte(Aufenthalt(id=0, anreise=an, abreise=an + timedelta(days=2, hours=10)))
+    else:
+        dienstag = heute.date() - timedelta(days=(heute.weekday() - 1) % 7)
+        an = datetime.combine(dienstag, datetime.min.time()).replace(hour=7)
+        werte = _aufenthalt_werte(Aufenthalt(id=0, anreise=an, abreise=an + timedelta(days=2, hours=10)))
+    werte.update(storno_bis="", stand=_stand_nach_datum(werte, heute.date()))
+    return werte
 
 
 def _aufenthalt_seite(
@@ -490,20 +594,31 @@ def _aufenthalt_seite(
     rechnung_hinweise: list[str] | None = None,
     ausgelesen: Beleg | None = None,
     von_bis: tuple[date, date] | None = None,
+    buchung: bool = False,
 ) -> HTMLResponse:
     g = lade_grunddaten(db)
     zielwochen: list[tuple[Aufenthalt, str]] = []
     zielwoche = 0
+    buchungsbelege: dict[int, list[Beleg]] = {}
     if entwurf is not None:
-        zielwochen, zielwoche = _zielwochen(liste_aufenthalte(db), von_bis)
+        alle = liste_aufenthalte(db)
+        zielwochen, zielwoche = _zielwochen(alle, von_bis)
+        gebucht = {a.id for a in alle if a.stand == Stand.GEBUCHT}
+        for b in liste_belege(db):
+            if b.aufenthalt_id in gebucht:
+                buchungsbelege.setdefault(b.aufenthalt_id, [])
+                if b.buchung:
+                    buchungsbelege[b.aufenthalt_id].append(b)
     posten: list[Any] = []
     hinweise: list[str] = []
     eigene_belege: list[Beleg] = []
+    storno_tage = None
     if aufenthalt is not None:
         ergebnis = berechne(liste_aufenthalte(db), g)
         posten = [p for p in ergebnis.posten if p.aufenthalt_id == aufenthalt.id]
         hinweise = ergebnis.hinweise.get(aufenthalt.id, [])
         eigene_belege = [b for b in liste_belege(db) if b.aufenthalt_id == aufenthalt.id]
+        storno_tage = pruefungen.storno_tage(aufenthalt, _heute(request))
     return _seite(
         request,
         "aufenthalt.html",
@@ -525,6 +640,13 @@ def _aufenthalt_seite(
         ausgelesen=ausgelesen,
         zielwochen=zielwochen,
         zielwoche=zielwoche,
+        buchung=buchung,
+        buchungsbelege=buchungsbelege,
+        storno_tage=storno_tage,
+        staende={
+            Stand.GEBUCHT.value: "Gebucht – Rechnung kommt noch",
+            Stand.ABGERECHNET.value: "Abgerechnet – Rechnung liegt vor",
+        },
     )
 
 
@@ -560,6 +682,7 @@ def aufenthalt_neu(request: Request, db: Db, woche: str | None = None) -> HTMLRe
     verschiebung = mo - pruefungen.montag(an.date())
     werte["anreise"] = (an + verschiebung).isoformat(timespec="minutes")
     werte["abreise"] = (ab + verschiebung).isoformat(timespec="minutes")
+    werte["stand"] = _stand_nach_datum(werte, jetzt.date())
     return _aufenthalt_seite(request, db, werte, None)
 
 
@@ -579,20 +702,21 @@ async def aufenthalt_anlegen(request: Request, db: Db) -> Response:
     werte = {k: _feld(form, k) for k in _AUFENTHALT_FELDER}
     entwurf = None
     zeilen = _zeilen_aus_formular(form)
+    buchung = False
     try:
         if _feld(form, "entwurf"):
             entwurf = lade_entwurf(db, eingaben.ganzzahl(_feld(form, "entwurf"), "Entwurf", 1, 10**9) or 0)
             if entwurf is None:
-                raise Ungueltig("Die hochgeladene Rechnung gibt es nicht mehr.")
-        a = _aufenthalt_aus_formular(werte, 0, ())
+                raise Ungueltig("Die hochgeladene Datei gibt es nicht mehr.")
+            buchung = _ist_buchung(form, entwurf)
+        a = _aufenthalt_aus_formular(werte, 0, (), _heute(request))
         _pruefe_ueberschneidung(db, a)
         positionen = _positionen_aus_zeilen(zeilen, a)
         with transaktion(db):
             neu = speichere_aufenthalt(db, a)
+            beleg_id = entwurf_zuordnen(db, entwurf, neu, buchung) if entwurf is not None else None
             for p in positionen:
-                fuege_position_hinzu(db, neu, p)
-            if entwurf is not None:
-                entwurf_zuordnen(db, entwurf, neu)
+                fuege_position_hinzu(db, neu, replace(p, beleg_id=beleg_id))
     except (Ungueltig, EingabeFehler) as fehler:
         return _aufenthalt_seite(
             request,
@@ -604,6 +728,7 @@ async def aufenthalt_anlegen(request: Request, db: Db) -> Response:
             entwurf=entwurf,
             zeilen=zeilen,
             von_bis=_tage_aus(werte),
+            buchung=buchung,
         )
     log.info("Aufenthalt %d angelegt (%d Positionen aus Rechnung)", neu, len(positionen))
     return _weiter(request, f"/aufenthalte/{neu}")
@@ -625,7 +750,7 @@ async def aufenthalt_aendern(request: Request, db: Db, aufenthalt_id: int) -> Re
     form = await _formular(request)
     werte = {k: _feld(form, k) for k in _AUFENTHALT_FELDER}
     try:
-        geaendert = _aufenthalt_aus_formular(werte, a.id, a.positionen)
+        geaendert = _aufenthalt_aus_formular(werte, a.id, a.positionen, _heute(request))
         _pruefe_ueberschneidung(db, geaendert)
         speichere_aufenthalt(db, geaendert)
     except (Ungueltig, EingabeFehler) as fehler:
@@ -647,6 +772,38 @@ async def aufenthalt_loeschen(request: Request, db: Db, aufenthalt_id: int) -> R
     belege.loesche_dateien(einstellungen(request).datenverzeichnis, dateien)
     log.info("Aufenthalt %d gelöscht (%d Belege)", a.id, len(dateien))
     return _weiter(request, f"/?jahr={a.anreise.year}")
+
+
+@router.post("/aufenthalte/{aufenthalt_id}/abgerechnet")
+def aufenthalt_abgerechnet(request: Request, db: Db, aufenthalt_id: int) -> Response:
+    """Ist bezahlt (z. B. Vorauszahlung, Buchungsbestätigung gilt als Beleg): zählt ab jetzt zur Steuer."""
+    a = lade_aufenthalt(db, aufenthalt_id)
+    if a is None:
+        return _nicht_gefunden(request)
+    setze_stand(db, a.id, Stand.ABGERECHNET)
+    log.info("Aufenthalt %d als abgerechnet übernommen", a.id)
+    return _weiter(request, f"/aufenthalte/{a.id}")
+
+
+@router.post("/aufenthalte/{aufenthalt_id}/storniert")
+async def aufenthalt_storniert(request: Request, db: Db, aufenthalt_id: int) -> Response:
+    """Buchung storniert: die gebuchte Woche samt Buchungsbestätigung entfällt (abgerechnete nie)."""
+    a = lade_aufenthalt(db, aufenthalt_id)
+    if a is None:
+        return _nicht_gefunden(request)
+    form = await _formular(request)
+    if a.stand != Stand.GEBUCHT:
+        fehler = "Nur gebuchte Wochen lassen sich stornieren – abgerechnete bei Bedarf löschen."
+    elif not _haken(form, "bestaetigt"):
+        fehler = "Zum Stornieren bitte das Häkchen setzen."
+    else:
+        dateien = loesche_aufenthalt(db, a.id)
+        belege.loesche_dateien(einstellungen(request).datenverzeichnis, dateien)
+        log.info("Aufenthalt %d storniert (%d Belege)", a.id, len(dateien))
+        return _weiter(
+            request, f"/planung?ansicht=liste&ab={a.anreise:%Y-%m}#w-{pruefungen.montag(a.anreise.date())}"
+        )
+    return _aufenthalt_seite(request, db, _aufenthalt_werte(a), a, fehler, 400)
 
 
 @router.post("/aufenthalte/{aufenthalt_id}/positionen")
@@ -769,7 +926,7 @@ def _bahncard_seite(
     alle = liste_aufenthalte(db)
     jahre = sorted({k.zahlungsdatum.year for k in karten} | {_aktuelles_jahr(request)})
     g = lade_grunddaten(db)
-    ergebnis = berechne(alle, g)
+    ergebnis = berechne(abgerechnet(alle), g)
     vergleiche = []
     for jahr in jahre:
         auswertung = _auswertung(ergebnis, jahr, g, karten)
@@ -855,21 +1012,22 @@ def _jahresdaten(db: Db, jahr: int, heute: date) -> export.Jahresdaten | str:
     g = lade_grunddaten(db)
     alle = liste_aufenthalte(db)
     karten = liste_bahncards(db)
-    ergebnis = berechne(alle, g)
+    ergebnis = berechne(abgerechnet(alle), g)  # gebuchte Wochen zählen erst mit Rechnung
     auswertung = _auswertung(ergebnis, jahr, g, karten)
     if isinstance(auswertung, str):
         return auswertung
     return export.Jahresdaten(
         jahr=jahr,
         grunddaten=g,
-        aufenthalte=[a for a in alle if jahr in (a.anreise.year, a.abreise.year)],
+        aufenthalte=[a for a in abgerechnet(alle) if jahr in (a.anreise.year, a.abreise.year)],
         ergebnis=ergebnis,
         auswertung=auswertung,
         bahncard=vergleiche_bahncard(alle, karten, jahr),
         belege=liste_belege(db),
         karten=karten,
-        pruefhinweise=tuple(
-            pruefungen.hinweise_fuer_jahr(alle, g.dhf_beginn, jahr, heute, bestaetigte_wochen(db))
+        pruefhinweise=(
+            *pruefungen.hinweise_fuer_jahr(alle, g.dhf_beginn, jahr, heute, bestaetigte_wochen(db)),
+            *pruefungen.weitere_hinweise(alle, g, karten, jahr, heute, auswertung),
         ),
     )
 
@@ -1001,10 +1159,11 @@ async def aus_rechnung(request: Request, db: Db) -> Response:
         werte = _vorschlag(liste_aufenthalte(db), request.app.state.uhr())
         return _aufenthalt_seite(request, db, werte, None, str(fehler), 400)
     jetzt: datetime = request.app.state.uhr()
+    buchung = bool(v and v.buchung)
     neu = lege_entwurf_an(
-        db, Beleg(0, None, None, relativ, name, mime, groesse, jetzt.isoformat(timespec="seconds"))
+        db, Beleg(0, None, None, relativ, name, mime, groesse, jetzt.isoformat(timespec="seconds"), buchung)
     )
-    log.info("Rechnung als Entwurf %d hochgeladen", neu)
+    log.info("%s als Entwurf %d hochgeladen", "Buchung" if buchung else "Rechnung", neu)
     return _weiter(request, f"/entwuerfe/{neu}")
 
 
@@ -1017,14 +1176,25 @@ def entwurf_anzeigen(request: Request, db: Db, entwurf_id: int) -> HTMLResponse:
 
 
 def _entwurf_seite(
-    request: Request, db: Db, e: Beleg, fehler: str = "", zeilen: list[dict[str, str]] | None = None
+    request: Request,
+    db: Db,
+    e: Beleg,
+    fehler: str = "",
+    zeilen: list[dict[str, str]] | None = None,
+    werte: dict[str, str] | None = None,
 ) -> HTMLResponse:
     v = _lies(request, e)
-    werte = _werte_aus_vorschlag(v, _vorschlag(liste_aufenthalte(db), request.app.state.uhr()))
+    buchung = e.buchung or v.buchung
+    if werte is None:
+        werte = _werte_aus_vorschlag(v, _vorschlag(liste_aufenthalte(db), request.app.state.uhr()))
+        # Buchung: vorläufig bis zur Rechnung; eine Rechnung ist immer abgerechnet
+        werte["stand"] = (Stand.GEBUCHT if buchung else Stand.ABGERECHNET).value
+        werte["storno_bis"] = v.storno_bis.isoformat(timespec="minutes") if v.storno_bis else ""
     hinweise = [*_doppelte(request, db, e), *v.hinweise]
     if v.anreise:
         hinweise.append(
-            "Uhrzeiten stehen nicht auf der Rechnung – aus der letzten Woche übernommen, bitte prüfen."
+            f"Uhrzeiten stehen nicht auf der {'Buchung' if buchung else 'Rechnung'} – aus der letzten Woche "
+            "übernommen, bitte prüfen (Abfahrt und Ankunft zu Hause)."
         )
     return _aufenthalt_seite(
         request,
@@ -1037,6 +1207,7 @@ def _entwurf_seite(
         zeilen=_zeilen_aus_vorschlag(v) if zeilen is None else zeilen,
         rechnung_hinweise=hinweise,
         von_bis=(v.anreise, v.abreise) if v.anreise and v.abreise else None,
+        buchung=buchung,
     )
 
 
@@ -1063,31 +1234,110 @@ def _doppelte(request: Request, db: Db, e: Beleg) -> list[str]:
             ort = "liegt schon als Beleg bei einer BahnCard"
         else:
             ort = f"wurde schon hochgeladen: „{b.originalname}“ (noch ohne Woche)"
-        hinweise.append(f"Diese Datei {ort} – doppelt? Dann „Rechnung verwerfen“, sonst trotzdem verwenden.")
+        hinweise.append(f"Diese Datei {ort} – doppelt? Dann unten verwerfen, sonst trotzdem verwenden.")
     return hinweise
+
+
+def _ist_buchung(form: FormData, entwurf: Beleg) -> bool:
+    """Wie die Entwurfsseite die Datei zeigt (Feld „art“, erkennt auch Booking.com-Texte); sonst Entwurf."""
+    art = _feld(form, "art")
+    return art == "buchung" if art in ("buchung", "rechnung") else entwurf.buchung
+
+
+def _zielwoche(db: Db, form: FormData) -> Aufenthalt:
+    nr = eingaben.ganzzahl(_feld(form, "ziel_woche"), "Woche", 1, 10**9)
+    ziel = lade_aufenthalt(db, nr) if nr else None
+    if ziel is None:
+        raise Ungueltig("Bitte eine vorhandene Woche auswählen.")
+    return ziel
+
+
+def _erweitert(db: Db, ziel: Aufenthalt, werte: dict[str, str]) -> Aufenthalt | None:
+    """Woche auf Abfahrt/Ankunft des Formulars ausdehnen (zweite Buchung, weitere Nacht); None = passt."""
+    an = eingaben.zeitpunkt(werte["anreise"], "Abfahrt")
+    ab = eingaben.zeitpunkt(werte["abreise"], "Ankunft")
+    neu = replace(ziel, anreise=min(ziel.anreise, an), abreise=max(ziel.abreise, ab))
+    if (neu.anreise, neu.abreise) == (ziel.anreise, ziel.abreise):
+        return None
+    if (neu.abreise - neu.anreise) > timedelta(days=MAX_TAGE):
+        raise Ungueltig(
+            "Die Buchung liegt zu weit von dieser Woche entfernt – bitte als eigene Woche anlegen."
+        )
+    _pruefe_ueberschneidung(db, neu)
+    return neu
 
 
 @router.post("/entwuerfe/{entwurf_id}/zu-woche")
 async def entwurf_zu_woche(request: Request, db: Db, entwurf_id: int) -> Response:
-    """Extra-Rechnung (z. B. nur City Tax) zu einer vorhandenen Woche: Positionen und Beleg dort ablegen."""
+    """Zu einer vorhandenen Woche: Extra-Rechnung (z. B. nur City Tax) oder zweite Buchung (weitere Nacht,
+    auf Wunsch wird die Woche auf Abfahrt/Ankunft der Buchung erweitert). Positionen und Beleg dort
+    ablegen."""
     e = lade_entwurf(db, entwurf_id)
     if e is None:
         return _nicht_gefunden(request)
     form = await _formular(request)
     zeilen = _zeilen_aus_formular(form)
+    werte = {k: _feld(form, k) for k in _AUFENTHALT_FELDER}
+    buchung = _ist_buchung(form, e)
     try:
-        nr = eingaben.ganzzahl(_feld(form, "ziel_woche"), "Woche", 1, 10**9)
-        ziel = lade_aufenthalt(db, nr) if nr else None
-        if ziel is None:
-            raise Ungueltig("Bitte eine vorhandene Woche auswählen.")
+        ziel = _zielwoche(db, form)
+        erweitert = _erweitert(db, ziel, werte) if _haken(form, "erweitern") else None
+        positionen = _positionen_aus_zeilen(zeilen, erweitert or ziel)
+        with transaktion(db):
+            if erweitert is not None:
+                speichere_aufenthalt(db, erweitert)
+            beleg_id = entwurf_zuordnen(db, e, ziel.id, buchung)
+            for p in positionen:
+                fuege_position_hinzu(db, ziel.id, replace(p, beleg_id=beleg_id))
+    except (Ungueltig, EingabeFehler) as fehler:
+        return _entwurf_seite(request, db, e, str(fehler), zeilen, werte)
+    log.info("Entwurf %d zu Aufenthalt %d hinzugefügt (%d Positionen)", e.id, ziel.id, len(positionen))
+    return _weiter(request, f"/aufenthalte/{ziel.id}")
+
+
+@router.post("/entwuerfe/{entwurf_id}/ersetzt-buchung")
+async def entwurf_ersetzt_buchung(request: Request, db: Db, entwurf_id: int) -> Response:
+    """Die Hotelrechnung ersetzt die vorläufigen Beträge einer Buchung: deren Positionen entfallen, die
+    Buchungsbestätigung bleibt als Nachweis. Sind keine Buchungsbeträge mehr übrig, ist die Woche
+    abgerechnet."""
+    e = lade_entwurf(db, entwurf_id)
+    if e is None:
+        return _nicht_gefunden(request)
+    form = await _formular(request)
+    zeilen = _zeilen_aus_formular(form)
+    werte = {k: _feld(form, k) for k in _AUFENTHALT_FELDER}
+    try:
+        ziel = _zielwoche(db, form)
+        if ziel.stand != Stand.GEBUCHT:
+            raise Ungueltig(
+                "Diese Woche hat keine Buchung mehr zu ersetzen – „zu dieser Woche hinzufügen“ nutzen."
+            )
+        buchungen = {b.id: b for b in liste_belege(db) if b.aufenthalt_id == ziel.id and b.buchung}
+        auswahl = _feld(form, "ersetzt") or (str(min(buchungen)) if buchungen else "alle")
+        if auswahl == "alle":
+            ersetzt: int | None = None
+        else:
+            ersetzt = eingaben.ganzzahl(auswahl, "Buchung", 1, 10**9)
+            if ersetzt not in buchungen:
+                raise Ungueltig("Diese Buchungsbestätigung gehört nicht zur Woche.")
         positionen = _positionen_aus_zeilen(zeilen, ziel)
         with transaktion(db):
+            entfernt = loesche_positionen_von(db, ziel.id, ersetzt)
+            beleg_id = entwurf_zuordnen(db, e, ziel.id, False)
             for p in positionen:
-                fuege_position_hinzu(db, ziel.id, p)
-            entwurf_zuordnen(db, e, ziel.id)
+                fuege_position_hinzu(db, ziel.id, replace(p, beleg_id=beleg_id))
+            rest = lade_aufenthalt(db, ziel.id)
+            if rest is not None and not any(p.beleg_id in buchungen for p in rest.positionen):
+                setze_stand(db, ziel.id, Stand.ABGERECHNET)
     except (Ungueltig, EingabeFehler) as fehler:
-        return _entwurf_seite(request, db, e, str(fehler), zeilen)
-    log.info("Rechnung %d zu Aufenthalt %d hinzugefügt (%d Positionen)", e.id, ziel.id, len(positionen))
+        return _entwurf_seite(request, db, e, str(fehler), zeilen, werte)
+    log.info(
+        "Rechnung %d ersetzt Buchung in Aufenthalt %d (%d → %d Positionen)",
+        e.id,
+        ziel.id,
+        entfernt,
+        len(positionen),
+    )
     return _weiter(request, f"/aufenthalte/{ziel.id}")
 
 

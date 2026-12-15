@@ -128,6 +128,34 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
         geaendert TEXT NOT NULL
     );
     """,
+    # 7: Buchung oder Rechnung. Eine Woche ist „gebucht“ (vorläufig, zählt nicht zur Steuer) oder
+    # „abgerechnet“;
+    # Belege und Entwürfe wissen, ob sie eine Buchungsbestätigung sind; Positionen, aus welchem Beleg sie
+    # stammen (damit die Rechnung genau die Beträge ihrer Buchung ersetzt).
+    # Übernahme: Wochen mit Anreise in der Zukunft sind noch nicht abgerechnet; die Stornofrist steht bei
+    # Booking.com-Buchungen in der Notiz („… stornierbar bis TT.MM.JJJJ hh:mm“); „Mail …“-Belege künftiger
+    # Wochen sind Buchungsbestätigungen aus Gmail; hat eine Woche genau einen Beleg, gehören ihre
+    # Positionen dazu.
+    """
+    ALTER TABLE aufenthalt ADD COLUMN stand TEXT NOT NULL DEFAULT 'abgerechnet'
+        CHECK (stand IN ('gebucht', 'abgerechnet'));
+    ALTER TABLE aufenthalt ADD COLUMN storno_bis TEXT;
+    ALTER TABLE beleg ADD COLUMN buchung INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE entwurf ADD COLUMN buchung INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE belegposition ADD COLUMN beleg_id INTEGER REFERENCES beleg(id) ON DELETE SET NULL;
+    UPDATE aufenthalt SET stand = 'gebucht' WHERE anreise > strftime('%Y-%m-%dT%H:%M', 'now', 'localtime');
+    UPDATE aufenthalt SET storno_bis = (
+        SELECT substr(f, 7, 4) || '-' || substr(f, 4, 2) || '-' || substr(f, 1, 2) || 'T' || substr(f, 12, 5)
+        FROM (SELECT substr(notiz, instr(notiz, 'stornierbar bis ') + 16, 16) AS f)
+        WHERE f GLOB '[0-3][0-9].[01][0-9].[12][0-9][0-9][0-9] [0-2][0-9]:[0-5][0-9]'
+    ) WHERE stand = 'gebucht' AND instr(notiz, 'stornierbar bis ') > 0;
+    UPDATE beleg SET buchung = 1 WHERE originalname LIKE 'Mail %.pdf'
+        AND aufenthalt_id IN (SELECT id FROM aufenthalt WHERE stand = 'gebucht');
+    UPDATE belegposition SET beleg_id = (
+        SELECT b.id FROM beleg b WHERE b.aufenthalt_id = belegposition.aufenthalt_id
+    ) WHERE (SELECT COUNT(*) FROM beleg b WHERE b.aufenthalt_id = belegposition.aufenthalt_id) = 1;
+    CREATE INDEX belegposition_beleg ON belegposition(beleg_id);
+    """,
 )
 
 

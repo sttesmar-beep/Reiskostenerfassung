@@ -7,6 +7,7 @@ Jede Regel trägt die ID aus docs/steuerregeln.md. Ergebnisse entstehen als einz
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -45,6 +46,14 @@ POSITIONSART_TEXT = {
 }
 
 
+class Stand(StrEnum):
+    """Gebucht = vorläufig (Buchungsbestätigung, Rechnung kommt noch): erscheint in Planung und Kosten, zählt
+    aber nicht zur Steuer. Abgerechnet = Rechnung liegt vor oder ist bezahlt (docs/entscheidungen.md)."""
+
+    GEBUCHT = "gebucht"
+    ABGERECHNET = "abgerechnet"
+
+
 class Fahrtkostenvariante(StrEnum):
     PAUSCHALEN = "pauschalen"
     BAHNCARD = "bahncard"
@@ -66,6 +75,7 @@ class Belegposition:
     betrag: Decimal
     naechte: int = 0  # nur für "inkl. Frühstück"
     id: int = 0
+    beleg_id: int | None = None  # aus welchem Beleg (Buchung oder Rechnung); None = von Hand
 
 
 @dataclass(frozen=True)
@@ -85,6 +95,8 @@ class Aufenthalt:
     unterkunft_name: str = ""
     notiz: str = ""
     vergleichspreis: Decimal | None = None  # Flexpreis Hin- und Rückfahrt (BC-03)
+    stand: Stand = Stand.ABGERECHNET
+    storno_bis: datetime | None = None  # kostenlos stornierbar bis (nur Erinnerung)
 
 
 @dataclass(frozen=True)
@@ -114,6 +126,11 @@ class Ergebnis:
 
 class EingabeFehler(ValueError):
     pass
+
+
+def abgerechnet(aufenthalte: Iterable[Aufenthalt]) -> list[Aufenthalt]:
+    """Die Wochen, die zur Steuer zählen – einzige Stelle, die das entscheidet (gebuchte sind vorläufig)."""
+    return [a for a in aufenthalte if a.stand == Stand.ABGERECHNET]
 
 
 def pruefe_aufenthalt(a: Aufenthalt) -> None:
@@ -420,7 +437,7 @@ class BahnCardVergleich:
 def vergleiche_bahncard(
     aufenthalte: list[Aufenthalt], bahncards: tuple[BahnCard, ...], jahr: int
 ) -> BahnCardVergleich:
-    im_jahr = [a for a in aufenthalte if a.abreise.year == jahr]
+    im_jahr = [a for a in abgerechnet(aufenthalte) if a.abreise.year == jahr]
     mit = [a.vergleichspreis for a in im_jahr if a.vergleichspreis is not None]
     return BahnCardVergleich(
         jahr=jahr,
@@ -443,7 +460,7 @@ def _je_nacht(betrag: Decimal, naechte: int) -> Decimal | None:
 @dataclass(frozen=True)
 class Wochenkosten:
     aufenthalt: Aufenthalt
-    geplant: bool  # Anreise liegt nach heute (gebuchte, noch nicht angetretene Woche)
+    geplant: bool  # Stand „gebucht“: Rechnung kommt noch, noch nicht (endgültig) bezahlt
     zimmer: Decimal  # Übernachtung, auch „inkl. Frühstück“ voll (so wurde es bezahlt)
     fruehstueck: Decimal
     city_tax: Decimal
@@ -491,13 +508,13 @@ class Kostenuebersicht:
     jahr: Kostensumme
 
 
-def wochenkosten(a: Aufenthalt, heute: date) -> Wochenkosten:
+def wochenkosten(a: Aufenthalt) -> Wochenkosten:
     betraege = dict.fromkeys(Positionsart, NULL)
     for p in a.positionen:
         betraege[p.art] += p.betrag
     return Wochenkosten(
         aufenthalt=a,
-        geplant=a.anreise.date() > heute,
+        geplant=a.stand == Stand.GEBUCHT,
         zimmer=betraege[Positionsart.UEBERNACHTUNG] + betraege[Positionsart.UEBERNACHTUNG_INKL_FRUEHSTUECK],
         fruehstueck=betraege[Positionsart.FRUEHSTUECK],
         city_tax=betraege[Positionsart.CITY_TAX],
@@ -520,10 +537,10 @@ def _kostensumme(wochen: list[Wochenkosten], monat: date | None = None) -> Koste
     )
 
 
-def kostenuebersicht(aufenthalte: list[Aufenthalt], jahr: int, heute: date) -> Kostenuebersicht:
+def kostenuebersicht(aufenthalte: list[Aufenthalt], jahr: int) -> Kostenuebersicht:
     """Gezahlte Kosten je Woche und Monat; eine Woche zählt zum Monat ihrer Anreise."""
     wochen = [
-        wochenkosten(a, heute)
+        wochenkosten(a)
         for a in sorted(aufenthalte, key=lambda x: (x.anreise, x.id))
         if a.anreise.year == jahr
     ]

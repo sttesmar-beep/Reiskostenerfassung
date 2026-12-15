@@ -11,8 +11,20 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import StrEnum
 
-from reisekosten.berechnung import Aufenthalt, plus_monate, wochenkosten
-from reisekosten.eingaben import datum_de, wochentag
+from reisekosten.berechnung import (
+    Aufenthalt,
+    BahnCard,
+    Fahrtkostenvariante,
+    Grunddaten,
+    Jahresauswertung,
+    Stand,
+    plus_monate,
+    wochenkosten,
+)
+from reisekosten.eingaben import datum_de, euro, wochentag, zeit_de
+
+STORNO_BALD_TAGE = 7  # Stornofrist ab so vielen Tagen vorher hervorheben
+MAX_BESTAETIGEN_WOCHEN = 60
 
 
 def zeitraum_text(a: Aufenthalt) -> str:
@@ -105,14 +117,140 @@ def hinweise_fuer_jahr(
     return hinweise
 
 
+def zu_bestaetigen(
+    aufenthalte: Iterable[Aufenthalt], von: date, bis: date, bestaetigt: Collection[date]
+) -> list[date]:
+    """Montage von `von` bis `bis` (einschließlich) ohne Aufenthalt und noch nicht bestätigt."""
+    if von.weekday() or bis.weekday():
+        raise ValueError("Wochen werden über ihren Montag angegeben.")
+    if bis < von:
+        raise ValueError("„Bis“ liegt vor „von“.")
+    if (bis - von).days // 7 + 1 > MAX_BESTAETIGEN_WOCHEN:
+        raise ValueError(f"Höchstens {MAX_BESTAETIGEN_WOCHEN} Wochen auf einmal.")
+    belegt = _belegte_wochen(aufenthalte)
+    return [
+        von + timedelta(days=7 * i)
+        for i in range((bis - von).days // 7 + 1)
+        if von + timedelta(days=7 * i) not in belegt and von + timedelta(days=7 * i) not in bestaetigt
+    ]
+
+
+# --- Buchungen, Grunddaten, BahnCard ------------------------------------------------------------------
+
+
+def _ort(a: Aufenthalt) -> str:
+    return f"{zeitraum_text(a)}{f' ({a.unterkunft_name})' if a.unterkunft_name else ''}"
+
+
+def offene_buchungen(aufenthalte: Iterable[Aufenthalt], heute: date) -> list[Aufenthalt]:
+    """Gebuchte Wochen, die schon vorbei sind: die Rechnung fehlt."""
+    return [a for a in aufenthalte if a.stand == Stand.GEBUCHT and a.abreise.date() < heute]
+
+
+def storno_tage(a: Aufenthalt, heute: date) -> int | None:
+    """Tage bis zum Ende der kostenlosen Stornierung; None ohne Frist, abgerechnet oder Frist vorbei."""
+    if a.stand != Stand.GEBUCHT or a.storno_bis is None or a.storno_bis.date() < heute:
+        return None
+    return (a.storno_bis.date() - heute).days
+
+
+def stornofristen(aufenthalte: Iterable[Aufenthalt], heute: date, tage: int = STORNO_BALD_TAGE) -> list[str]:
+    hinweise = []
+    for a in sorted(aufenthalte, key=lambda x: (x.storno_bis or x.anreise, x.id)):
+        rest = storno_tage(a, heute)
+        if rest is not None and rest <= tage and a.storno_bis is not None:
+            wann = "heute" if rest == 0 else f"noch {rest} Tag{'e' if rest > 1 else ''}"
+            hinweise.append(
+                f"Stornofrist {_ort(a)}: kostenlos stornierbar bis {zeit_de(a.storno_bis)} ({wann})."
+            )
+    return hinweise
+
+
+GRUNDDATEN_FELDER = (
+    ("dhf_beginn", "Beginn der doppelten Haushaltsführung"),
+    ("wohnort", "Ort des eigenen Hausstands"),
+    ("arbeitsort", "Beschäftigungsort"),
+    ("km_familienheimfahrt", "Entfernung Wohnung–Beschäftigungsort"),
+    ("km_arbeitsweg", "Entfernung Unterkunft–Büro"),
+)
+
+
+def grunddaten_luecken(g: Grunddaten) -> list[str]:
+    return [text for feld, text in GRUNDDATEN_FELDER if getattr(g, feld) in (None, "")]
+
+
+def bahncard_hinweise(
+    aufenthalte: Iterable[Aufenthalt],
+    karten: Iterable[BahnCard],
+    g: Grunddaten,
+    jahr: int,
+    auswertung: Jahresauswertung | None,
+) -> list[str]:
+    """BahnCard 100: fehlt sie (gilt ein Jahr, Zahlung im Vorjahr reicht) oder wäre die Variante höher?"""
+    if not any(jahr in (a.anreise.year, a.abreise.year) for a in aufenthalte):
+        return []
+    if not any(k.zahlungsdatum.year in (jahr - 1, jahr) for k in karten):
+        return [
+            f"Keine BahnCard mit Zahlung in {jahr - 1} oder {jahr} erfasst – die gestellte und voll "
+            "versteuerte BahnCard 100 kann als eigener Aufwand zählen (BC-01 ⚠️). Unter „BahnCard“ erfassen."
+        ]
+    if (
+        auswertung is not None
+        and g.fahrtkostenvariante == Fahrtkostenvariante.PAUSCHALEN
+        and auswertung.bahncard_kosten > auswertung.fahrtkosten_pauschal
+    ):
+        return [
+            f"Kartenpreis {euro(auswertung.bahncard_kosten)} ist höher als die Pauschalen für Fahrten "
+            f"({euro(auswertung.fahrtkosten_pauschal)}) – in den Grunddaten die BahnCard-Variante prüfen "
+            "(BC-02, mit Steuerberater klären)."
+        ]
+    return []
+
+
+def weitere_hinweise(
+    aufenthalte: list[Aufenthalt],
+    g: Grunddaten,
+    karten: Iterable[BahnCard],
+    jahr: int,
+    heute: date,
+    auswertung: Jahresauswertung | None,
+) -> list[str]:
+    """Grunddaten, gebuchte Wochen ohne Rechnung und BahnCard – für Übersicht und Steuerjahr."""
+    hinweise = []
+    if luecken := grunddaten_luecken(g):
+        hinweise.append(f"Grunddaten unvollständig: {', '.join(luecken)} – in WISO Pflichtangaben.")
+    im_jahr = [a for a in aufenthalte if jahr in (a.anreise.year, a.abreise.year)]
+    hinweise += [
+        f"Die Woche {_ort(a)} ist nur gebucht – die Rechnung fehlt, sie zählt noch nicht zur Steuer. "
+        "Rechnung übernehmen oder in der Woche „Ist bezahlt“ bestätigen."
+        for a in offene_buchungen(im_jahr, heute)
+    ]
+    if kuenftig := [a for a in im_jahr if a.stand == Stand.GEBUCHT and a.abreise.date() >= heute]:
+        hinweise.append(
+            f"{len(kuenftig)} Woche(n) nur gebucht (noch nicht vorbei) – sie zählen erst mit der Rechnung."
+        )
+    return hinweise + bahncard_hinweise(aufenthalte, karten, g, jahr, auswertung)
+
+
 # --- Planung über mehrere Monate ---------------------------------------------------------------------
 
 
 class Wochenstatus(StrEnum):
-    GEBUCHT = "gebucht"  # Woche angelegt, Hotelpreis bekannt
-    OHNE_PREIS = "ohne_preis"  # Woche angelegt, noch keine Übernachtung eingetragen
+    GEBUCHT = "gebucht"  # Buchung liegt vor, Rechnung kommt noch (vorläufig)
+    ABGERECHNET = "abgerechnet"  # Rechnung liegt vor, Hotelpreis bekannt
+    OHNE_PREIS = "ohne_preis"  # abgerechnet, aber noch keine Übernachtung eingetragen
     FREI = "frei"  # bestätigt ohne Aufenthalt (z. B. Urlaub)
     FEHLT = "fehlt"
+
+
+def aufenthaltsstatus(a: Aufenthalt) -> Wochenstatus:
+    if a.stand == Stand.GEBUCHT:
+        return Wochenstatus.GEBUCHT
+    return Wochenstatus.ABGERECHNET if wochenkosten(a).zimmer else Wochenstatus.OHNE_PREIS
+
+
+# Mehrere Wochen in einer Kalenderwoche: was noch zu tun ist, bestimmt die Farbe
+_VORRANG = (Wochenstatus.OHNE_PREIS, Wochenstatus.GEBUCHT, Wochenstatus.ABGERECHNET)
 
 
 @dataclass(frozen=True)
@@ -157,8 +295,8 @@ def planung(
         if donnerstag >= von:
             treffer = tuple(a for a in sortiert if _woche_von(a, mo))
             if treffer:
-                mit_preis = any(wochenkosten(a, heute).zimmer for a in treffer)
-                status = Wochenstatus.GEBUCHT if mit_preis else Wochenstatus.OHNE_PREIS
+                arten = {aufenthaltsstatus(a) for a in treffer}
+                status = next(s for s in _VORRANG if s in arten)
             else:
                 status = Wochenstatus.FREI if mo in bestaetigt else Wochenstatus.FEHLT
             grund = bestaetigt.get(mo, "") if status == Wochenstatus.FREI else ""
@@ -178,7 +316,7 @@ class Balken:
     aufenthalt: Aufenthalt | None = None
 
 
-def kalenderbalken(w: Planwoche, heute: date) -> list[Balken]:
+def kalenderbalken(w: Planwoche) -> list[Balken]:
     if not w.aufenthalte:
         text = (w.grund or "frei") if w.status == Wochenstatus.FREI else "fehlt"
         return [Balken(0, 6, w.status, text)]
@@ -186,6 +324,5 @@ def kalenderbalken(w: Planwoche, heute: date) -> list[Balken]:
     for a in w.aufenthalte:
         von = max((a.anreise.date() - w.montag).days, 0)
         bis = min((a.abreise.date() - w.montag).days, 6)
-        art = Wochenstatus.GEBUCHT if wochenkosten(a, heute).zimmer else Wochenstatus.OHNE_PREIS
-        balken.append(Balken(von, bis, art, a.unterkunft_name or "Aufenthalt", a))
+        balken.append(Balken(von, bis, aufenthaltsstatus(a), a.unterkunft_name or "Aufenthalt", a))
     return balken

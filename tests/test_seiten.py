@@ -102,7 +102,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 51  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 56  # neue Route? Hier bewusst erhöhen.
     # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
     assert [
         (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)
@@ -135,12 +135,12 @@ def test_oeffentlich_nur_pwa_und_statisches(app: FastAPI) -> None:
 
 
 def test_grunddaten_speichern_und_anzeigen(c: TestClient) -> None:
-    assert "Bitte zuerst die" in c.get("/").text
+    assert "Grunddaten unvollständig" in c.get("/").text
     _grunddaten(c)
     seite = c.get("/grunddaten").text
     assert 'value="2026-09-15"' in seite
     assert "Verpflegung bis 14.12.2026" in seite
-    assert "Bitte zuerst die" not in c.get("/").text
+    assert "Grunddaten unvollständig" not in c.get("/").text
 
 
 @pytest.mark.parametrize(

@@ -1,8 +1,12 @@
 {% extends "basis.html" %}
 {% block inhalt %}
 <h1>Übersicht</h1>
-{% if grunddaten_fehlen %}
-<p class="hinweis">Bitte zuerst die <a href="{{ basis }}/grunddaten">Grunddaten</a> ausfüllen (Beginn der doppelten Haushaltsführung, Entfernungen).</p>
+{% if grunddaten_luecken %}
+<p class="hinweis"><strong>Grunddaten unvollständig:</strong> {{ grunddaten_luecken | join(", ") }} fehlt –
+  in WISO Pflichtangaben. <a href="{{ basis }}/grunddaten">Grunddaten ausfüllen</a></p>
+{% endif %}
+{% if offen %}
+<p class="hinweis"><a href="{{ basis }}/eingang">{{ offen }} offene{% if offen == 1 %}r Eintrag{% else %} Einträge{% endif %} im Eingang</a> – Buchungen, Rechnungen, Stornofristen.</p>
 {% endif %}
 
 <form method="get" action="{{ basis }}/" class="zeile kein-druck">
@@ -29,13 +33,7 @@
 {% if j.hinweise %}<div class="hinweis"><ul>{% for h in j.hinweise %}<li>{{ h }}</li>{% endfor %}</ul></div>{% endif %}
 {% endif %}
 
-{% if entwuerfe %}
-<div class="hinweis"><strong>Hochgeladene Rechnungen ohne Woche</strong>
-  <ul>{% for e in entwuerfe %}<li><a href="{{ basis }}/entwuerfe/{{ e.id }}">{{ e.originalname }}</a> <small>({{ e.hochgeladen[:10] }})</small></li>{% endfor %}</ul>
-</div>
-{% endif %}
-
-{% if ueberschneidungen or fehlende_wochen or bestaetigte_wochen %}
+{% if ueberschneidungen or fehlende_wochen or bestaetigte_wochen or weitere_hinweise or stornofristen %}
 <section id="pruefung">
 <h2>Prüfung {{ jahr }}</h2>
 {% for a, b in ueberschneidungen %}
@@ -43,8 +41,23 @@
   und <a href="{{ basis }}/aufenthalte/{{ b.id }}">{{ b.anreise | wochentag }} {{ b.anreise | datum }} – {{ b.abreise | wochentag }} {{ b.abreise | datum }}</a>
   überschneiden sich – Tage und Heimfahrt zählen doppelt. Bitte eine davon korrigieren.</p>
 {% endfor %}
+{% if stornofristen or weitere_hinweise %}
+<div class="hinweis"><ul>
+  {%- for h in stornofristen %}<li>{{ h }}</li>{% endfor %}
+  {%- for h in weitere_hinweise %}<li>{{ h }}</li>{% endfor %}
+</ul></div>
+{% endif %}
 {% if fehlende_wochen %}
-<div class="hinweis"><strong>Kalenderwochen ohne Aufenthalt ({{ fehlende_wochen | length }})</strong> – vergessen? Sonst bitte bestätigen.
+<details class="hinweis"{% if fehlende_wochen | length <= 3 %} open{% endif %}>
+  <summary><strong>Kalenderwochen ohne Aufenthalt ({{ fehlende_wochen | length }})</strong> – vergessen? Sonst bitte bestätigen.</summary>
+  {%- if fehlende_wochen | length > 1 %}
+  <form method="post" action="{{ basis }}/wochen/bestaetigen" class="zeile">
+    <label>Von<select name="von">{% for mo, text in fehlende_wochen %}<option value="{{ mo.isoformat() }}">KW {{ mo.isocalendar().week }} ab {{ mo | datum }}</option>{% endfor %}</select></label>
+    <label>Bis<select name="bis">{% for mo, text in fehlende_wochen %}<option value="{{ mo.isoformat() }}"{% if loop.last %} selected{% endif %}>KW {{ mo.isocalendar().week }} ab {{ mo | datum }}</option>{% endfor %}</select></label>
+    <label>Grund<input type="text" name="grund" maxlength="200" placeholder="z. B. Urlaub"></label>
+    <button type="submit" class="leise">Alle ohne Aufenthalt bestätigen</button>
+  </form>
+  {%- endif %}
   <ul class="wochenliste">
   {%- for mo, text in fehlende_wochen %}
     <li>{{ text }}
@@ -55,7 +68,7 @@
     </li>
   {%- endfor %}
   </ul>
-</div>
+</details>
 {% endif %}
 {% if bestaetigte_wochen %}
 <details>
@@ -72,6 +85,7 @@
 {% endif %}
 
 <h2>Wochen in {{ jahr }}</h2>
+{% if aufenthalte | selectattr("stand", "equalto", "gebucht") | list %}<p class="gedaempft"><small>„Vorläufig“: gebuchte Wochen zählen erst mit der Rechnung zur Steuer – in den Summen oben sind sie nicht enthalten.</small></p>{% endif %}
 {% if not aufenthalte %}
 <p class="gedaempft">Noch keine Aufenthalte erfasst.</p>
 {% else %}
@@ -81,8 +95,9 @@
   <tbody>
   {%- for a in aufenthalte | reverse %}
   {%- set z = zeilen[a.id] %}
-    <tr>
-      <td><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a></td>
+    <tr{% if a.stand == "gebucht" %} class="geplant"{% endif %}>
+      <td><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>
+        {%- if a.stand == "gebucht" %}<br><small>gebucht · vorläufig</small>{% endif %}</td>
       <td>{{ a.unterkunft_name }}</td>
       <td class="zahl">{{ z.get("verpflegung") | euro }}</td>
       <td class="zahl">{{ z.get("fahrten") | euro }}</td>

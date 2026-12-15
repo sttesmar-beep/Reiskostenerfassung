@@ -3,7 +3,8 @@
 {% block inhalt %}
 <h1>Kosten {{ jahr }}</h1>
 <p class="gedaempft">Was du tatsächlich bezahlt hast (Hotelrechnungen inkl. Frühstück und City Tax, abzüglich Erstattung) –
-  nicht die steuerlichen Werte. Eine Woche zählt zum Monat ihrer Anreise; „geplant“ = Anreise nach heute.</p>
+  nicht die steuerlichen Werte. Eine Woche zählt zum Monat ihrer Anreise; „gebucht“ = Buchung ohne Rechnung (vorläufig,
+  noch nicht bezahlt).</p>
 
 <form method="get" action="{{ basis }}/kosten" class="zeile kein-druck">
   <label>Jahr
@@ -20,17 +21,17 @@
 <div class="karten">
   <div class="karte"><div class="gedaempft">Gesamt {{ jahr }}</div><div class="wert">{{ k.jahr.summe | euro }}</div></div>
   <div class="karte"><div class="gedaempft">Bisher bezahlt</div><div class="wert">{{ k.jahr.bisher | euro }}</div></div>
-  <div class="karte"><div class="gedaempft">Geplant</div><div class="wert">{{ k.jahr.geplant | euro }}</div></div>
+  <div class="karte"><div class="gedaempft">Gebucht (vorläufig)</div><div class="wert">{{ k.jahr.geplant | euro }}</div></div>
   <div class="karte"><div class="gedaempft">Zimmer je Nacht</div><div class="wert">{{ je_nacht(k.jahr.zimmer_je_nacht) }}</div></div>
 </div>
 
 <h2>Monate</h2>
 <div class="tabelle">
 <table class="kosten">
-  <thead><tr><th>Monat</th><th class="zahl neben">Wochen</th><th class="zahl">Nächte</th><th class="zahl">Summe</th><th class="zahl neben">davon geplant</th><th class="zahl">Zimmer/ Nacht</th><th class="zahl">Alles/ Nacht</th></tr></thead>
+  <thead><tr><th>Monat</th><th class="zahl neben">Wochen</th><th class="zahl">Nächte</th><th class="zahl">Summe</th><th class="zahl neben">davon gebucht</th><th class="zahl">Zimmer/ Nacht</th><th class="zahl">Alles/ Nacht</th></tr></thead>
   <tbody>
   {%- for m in k.monate %}
-    <tr><td>{{ m.monat.month | monat }} {{ m.monat.year }}</td><td class="zahl neben">{{ m.wochen }}</td><td class="zahl">{{ m.naechte }}</td><td class="zahl">{{ m.summe | euro }}{% if m.geplant %}<small class="nur-handy"><br>geplant {{ m.geplant | euro }}</small>{% endif %}</td><td class="zahl neben">{% if m.geplant %}{{ m.geplant | euro }}{% endif %}</td><td class="zahl">{{ je_nacht(m.zimmer_je_nacht) }}</td><td class="zahl">{{ je_nacht(m.alles_je_nacht) }}</td></tr>
+    <tr><td>{{ m.monat.month | monat }} {{ m.monat.year }}</td><td class="zahl neben">{{ m.wochen }}</td><td class="zahl">{{ m.naechte }}</td><td class="zahl">{{ m.summe | euro }}{% if m.geplant %}<small class="nur-handy"><br>gebucht {{ m.geplant | euro }}</small>{% endif %}</td><td class="zahl neben">{% if m.geplant %}{{ m.geplant | euro }}{% endif %}</td><td class="zahl">{{ je_nacht(m.zimmer_je_nacht) }}</td><td class="zahl">{{ je_nacht(m.alles_je_nacht) }}</td></tr>
   {%- endfor %}
   </tbody>
   <tfoot><tr><th>{{ jahr }}</th><th class="zahl neben">{{ k.jahr.wochen }}</th><th class="zahl">{{ k.jahr.naechte }}</th><th class="zahl">{{ k.jahr.summe | euro }}</th><th class="zahl neben">{% if k.jahr.geplant %}{{ k.jahr.geplant | euro }}{% endif %}</th><th class="zahl">{{ je_nacht(k.jahr.zimmer_je_nacht) }}</th><th class="zahl">{{ je_nacht(k.jahr.alles_je_nacht) }}</th></tr></tfoot>
@@ -48,7 +49,7 @@
   {%- set a = w.aufenthalt %}
     <tr{% if w.geplant %} class="geplant"{% endif %}>
       <td><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | datum }} – {{ a.abreise | datum }}</a>
-        {%- if w.geplant %} <strong>geplant</strong>{% endif %}
+        {%- if w.geplant %} <strong>gebucht</strong>{% endif %}
         {%- if a.unterkunft_name %}<br><small class="gedaempft">{{ a.unterkunft_name }}</small>{% endif %}</td>
       <td class="zahl">{{ w.naechte }}</td>
       <td class="zahl">{% if w.zimmer %}{{ w.zimmer | euro }}{% else %}<small class="gedaempft">keine Rechnung</small>{% endif %}</td>

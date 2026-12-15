@@ -8,7 +8,7 @@
 {%- endmacro %}
 {% block inhalt %}
 <h1>Planung</h1>
-<p class="gedaempft">Kalenderwochen: wo schon gebucht ist, wo noch etwas fehlt und wo du frei hast.</p>
+<p class="gedaempft">Kalenderwochen: wo schon gebucht oder abgerechnet ist, wo noch etwas fehlt und wo du frei hast.</p>
 
 <nav class="zeile kein-druck" aria-label="Ansicht">
   {%- for a, text in [("kalender", "Kalender"), ("liste", "Liste")] %}
@@ -28,6 +28,7 @@
   <span class="status fehlt">❌ fehlt: {{ anzahl["fehlt"] }}</span>
   <span class="status ohne_preis">⚠️ ohne Preis: {{ anzahl["ohne_preis"] }}</span>
   <span class="status gebucht">✅ gebucht: {{ anzahl["gebucht"] }}</span>
+  <span class="status abgerechnet">📄 abgerechnet: {{ anzahl["abgerechnet"] }}</span>
   <span class="status frei">🏖️ frei: {{ anzahl["frei"] }}</span>
 </p>
 
@@ -44,7 +45,8 @@
     {%- endfor %}
     {%- for b in balken[w.montag] %}
     {%- if b.aufenthalt %}
-    <a class="balken {{ b.art }} von-{{ b.von }} bis-{{ b.bis }}" href="{{ basis }}/aufenthalte/{{ b.aufenthalt.id }}" title="{{ b.text }}">{{ b.text }}</a>
+    {%- set tage = storno[b.aufenthalt.id] %}
+    <a class="balken {{ b.art }} von-{{ b.von }} bis-{{ b.bis }}{% if tage is not none and tage <= storno_bald %} storno-bald{% endif %}" href="{{ basis }}/aufenthalte/{{ b.aufenthalt.id }}" title="{{ b.text }}{% if b.aufenthalt.storno_bis and tage is not none %} – Storno bis {{ b.aufenthalt.storno_bis | zeit }}{% endif %}">{% if tage is not none and tage <= storno_bald %}⏰ {% endif %}{{ b.text }}</a>
     {%- else %}
     <a class="balken {{ b.art }} von-0 bis-6" href="{{ url("liste", monate) }}#w-{{ w.montag.isoformat() }}">{% if b.art == "fehlt" %}fehlt – anlegen oder frei{% else %}{{ b.text }}{% endif %}</a>
     {%- endif %}
@@ -53,7 +55,7 @@
   {%- endfor %}
 </div>
 {% endfor %}
-<p class="gedaempft"><small><span class="punkt gebucht"></span> gebucht · <span class="punkt ohne_preis"></span> ohne Preis · <span class="punkt frei"></span> frei · <span class="punkt fehlt"></span> fehlt</small></p>
+<p class="gedaempft"><small><span class="punkt gebucht"></span> gebucht · <span class="punkt abgerechnet"></span> abgerechnet · <span class="punkt ohne_preis"></span> ohne Preis · <span class="punkt frei"></span> frei · <span class="punkt fehlt"></span> fehlt · ⏰ Stornofrist in den nächsten {{ storno_bald }} Tagen</small></p>
 {% else %}
 {% for monat, wochen in je_monat %}
 <h2>{{ monat.month | monat }} {{ monat.year }}</h2>
@@ -63,12 +65,14 @@
     <div class="kopf"><strong>KW {{ w.montag.isocalendar().week }}</strong>
       <span class="gedaempft">{{ w.montag | datum }} – {{ w.sonntag | datum }}</span>
       {%- if w.montag == diese_woche %} <small>(diese Woche)</small>{% endif %}
-      <span class="marke">{% if w.status == "gebucht" %}✅ gebucht{% elif w.status == "ohne_preis" %}⚠️ ohne Preis{% elif w.status == "frei" %}🏖️ frei{% else %}❌ fehlt{% endif %}</span>
+      <span class="marke">{% if w.status == "gebucht" %}✅ gebucht{% elif w.status == "abgerechnet" %}📄 abgerechnet{% elif w.status == "ohne_preis" %}⚠️ ohne Preis{% elif w.status == "frei" %}🏖️ frei{% else %}❌ fehlt{% endif %}</span>
     </div>
     {%- for a in w.aufenthalte %}
     <div><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>
       {%- if a.unterkunft_name %} · {{ a.unterkunft_name }}{% endif %}
-      {%- if kosten[a.id] %} · {{ kosten[a.id] | euro }}{% else %} · <a href="{{ basis }}/aufenthalte/{{ a.id }}#kosten">Preis eintragen</a>{% endif %}</div>
+      {%- if kosten[a.id] %} · {{ kosten[a.id] | euro }}{% if a.stand == "gebucht" %} <small>(vorläufig)</small>{% endif %}{% else %} · <a href="{{ basis }}/aufenthalte/{{ a.id }}#kosten">Preis eintragen</a>{% endif %}
+      {%- set tage = storno[a.id] %}
+      {%- if tage is not none and a.storno_bis %}<br><span class="storno{% if tage <= storno_bald %} bald{% endif %}">Storno bis {{ a.storno_bis | zeit }} ({% if tage == 0 %}heute{% else %}noch {{ tage }} Tag{% if tage > 1 %}e{% endif %}{% endif %})</span>{% endif %}</div>
     {%- endfor %}
     {%- if w.status == "frei" %}
     <form method="post" action="{{ basis }}/wochen/{{ w.montag.isoformat() }}/zuruecknehmen" class="zeile">

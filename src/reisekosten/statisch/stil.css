@@ -42,7 +42,7 @@ form.raster { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem
 label { display: block; font-weight: 600; }
 label small { font-weight: 400; display: block; }
 input, select, textarea { font: inherit; width: 100%; padding: 0.5rem; border: 1px solid #aab3bd; border-radius: 0.3rem; margin-top: 0.2rem; background: #fff; }
-input[type="checkbox"] { width: auto; margin-right: 0.4rem; }
+input[type="checkbox"], input[type="radio"] { width: auto; margin-right: 0.4rem; }
 label.haken { font-weight: 400; display: flex; align-items: flex-start; }
 button, .knopf { font: inherit; background: var(--akzent); color: #fff; border: 0; border-radius: 0.3rem; padding: 0.55rem 1rem; cursor: pointer; text-decoration: none; display: inline-block; }
 button.leise { background: #fff; color: var(--akzent); border: 1px solid var(--akzent); padding: 0.3rem 0.6rem; }
@@ -91,6 +91,7 @@ tr.geplant td { font-style: italic; }
 .planliste { list-style: none; padding: 0; margin: 0 0 1rem; }
 .planliste li { border-left: 4px solid var(--linie); padding: 0.4rem 0.6rem; margin-bottom: 0.4rem; background: var(--flaeche); border-radius: 4px; }
 .planliste li.gebucht { border-left-color: #2e7d32; }
+.planliste li.abgerechnet { border-left-color: #546e7a; }
 .planliste li.ohne_preis { border-left-color: #c77700; }
 .planliste li.frei { border-left-color: #0b5cad; }
 .planliste li.fehlt { border-left-color: #c62828; }
@@ -111,6 +112,8 @@ a.knopf.leise { background: #fff; color: var(--akzent); box-shadow: inset 0 0 0 
 .kalender .tag.heute { justify-self: center; background: #0b5cad; color: #fff; border-radius: 999px; padding: 0 0.45rem; }
 .kalender .balken { display: block; font-size: 0.75rem; line-height: 1.35; padding: 0 0.3rem; border-radius: 3px; color: #fff; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .balken.gebucht, .punkt.gebucht { background: #2e7d32; }
+.balken.abgerechnet, .punkt.abgerechnet { background: #546e7a; }
+.balken.storno-bald { outline: 2px solid #c62828; outline-offset: -2px; }
 .balken.ohne_preis, .punkt.ohne_preis { background: #c77700; }
 .balken.frei, .punkt.frei { background: #0b5cad; }
 .balken.fehlt { background: #fff; color: #c62828 !important; border: 1px dashed #c62828; }
@@ -151,3 +154,15 @@ ul.mails > li { border: 1px solid #d0d7de; border-radius: 0.4rem; padding: 0.6re
 .mail-kopf { display: flex; flex-direction: column; gap: 0.15rem; margin-bottom: 0.4rem; overflow-wrap: anywhere; }
 ul.mails .zeile { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 ul.mails button .name { overflow-wrap: anywhere; }
+
+/* Buchungen: Stornofrist, Eingang */
+.storno { font-size: 0.9em; }
+.storno.bald { color: #c62828; font-weight: 600; }
+ul.eingang { padding-left: 1.2rem; }
+ul.eingang li { margin-bottom: 0.4rem; }
+ul.eingang li.bald { list-style: "⏰ "; }
+ul.quellen { list-style: none; padding: 0; }
+ul.quellen li { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-bottom: 0.5rem; }
+ul.quellen .knopf { min-width: 7rem; text-align: center; }
+details.hinweis > summary { cursor: pointer; }
+fieldset { border: 1px solid var(--linie); border-radius: 4px; }

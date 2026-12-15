@@ -490,8 +490,9 @@ def test_als_rechnung_uebernehmen(c: TestClient, tmp_path: Path) -> None:
     db = verbinde(tmp_path / "daten")
     try:
         assert list(liste_gmail(db)) == ["0000aaaa1111bbbb:1.0"]
-        datei, name = db.execute("SELECT datei, originalname FROM entwurf").fetchone()
+        datei, name, buchung = db.execute("SELECT datei, originalname, buchung FROM entwurf").fetchone()
         assert db.execute("SELECT count(*) FROM entwurf").fetchone()[0] == 1
+        assert buchung == 0  # Anhang = Rechnung
     finally:
         db.close()
     assert name == "Rechnung.pdf" and datei.startswith("belege/2026/")  # Jahr der Anreise aus dem PDF
@@ -516,9 +517,11 @@ def test_als_buchung_uebernehmen_bis_in_die_planung(c: TestClient, tmp_path: Pat
     assert "keine Rechnung" in formular
     db = verbinde(tmp_path / "daten")
     try:
-        datei, name = db.execute("SELECT datei, originalname FROM entwurf").fetchone()
+        datei, name, buchung = db.execute("SELECT datei, originalname, buchung FROM entwurf").fetchone()
     finally:
         db.close()
+    assert buchung == 1  # Mailtext = Buchungsbestätigung
+    assert "Buchung anlegen" in formular and "Kosten laut Buchung (vorläufig)" in formular
     assert datei.startswith("belege/2027/")  # Jahr der Anreise
     assert name == "Mail 2025-12-06 Danke! Ihre Buchung ist bestätigt.pdf"  # ohne Emoji
     abgelegt = rechnungen_text(tmp_path / "daten" / datei)
@@ -534,8 +537,15 @@ def test_als_buchung_uebernehmen_bis_in_die_planung(c: TestClient, tmp_path: Pat
         },
     )  # fmt: skip
     assert antwort.status_code == 303
+    db = verbinde(tmp_path / "daten")
+    try:  # ohne Feld „art“ entscheidet der Entwurf: Buchung; ohne „stand“: in der Zukunft gebucht
+        assert db.execute("SELECT buchung FROM beleg").fetchone()[0] == 1
+        assert db.execute("SELECT stand FROM aufenthalt").fetchone()[0] == "gebucht"
+    finally:
+        db.close()
     planung = c.get("/planung?ab=2027-03&monate=3&ansicht=liste").text
     assert "Hotel Beispielhof" in planung and "130,26" in planung
+    assert "✅ gebucht" in planung and "(vorläufig)" in planung
     assert "✓ als Buchung übernommen" in c.get("/gmail").text
 
 
