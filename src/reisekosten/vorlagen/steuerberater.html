@@ -1,0 +1,33 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>Fragen an den Steuerberater {{ jahr }}</h1>
+<p class="gedaempft">Doppelte Haushaltsführung, Werbungskosten (Anlage N). Zahlen aus der App, Stand heute; nur
+  abgerechnete Wochen (gebuchte zählen erst mit Rechnung). Werbungskosten {{ jahr }} derzeit: <strong>{{ gesamt | euro }}</strong>.</p>
+{% if luecken %}<p role="alert">Grunddaten unvollständig – es fehlt: {{ luecken | join(", ") }}. Fahrten und Pauschalen sind dann
+  nicht vollständig berechnet, die Zahlen unten zu niedrig. <a href="{{ basis }}/grunddaten">Grunddaten ergänzen</a></p>{% endif %}
+<p class="kein-druck">
+  <button type="button" data-drucken>Drucken / als PDF speichern</button>
+  <a href="{{ basis }}/jahr/{{ jahr }}">« Zurück zur WISO-Eingabehilfe</a>
+</p>
+
+{% for f in fragen %}
+<section class="frage" id="{{ f.regeln[0] }}">
+  <h2>{{ loop.index }}. {{ f.titel }} <small class="gedaempft">({{ f.regeln | join(", ") }})</small></h2>
+  {% if not f.betroffen %}
+  <p class="gedaempft">{% if f.frage %}Kommt {{ jahr }} nicht vor – keine Frage nötig.{% else %}{{ f.auswirkung }} – keine Frage nötig.{% endif %}</p>
+  {% else %}
+  <p><strong>Frage:</strong> {{ f.frage }}</p>
+  <p><strong>So rechnet die App:</strong> {{ f.app }}</p>
+  {% if f.zahlen %}
+  <dl class="wiso">
+    {%- for bezeichnung, wert in f.zahlen %}<dt>{{ bezeichnung }}</dt><dd>{{ wert }}</dd>{% endfor %}
+  </dl>
+  {% endif %}
+  <p><strong>Auswirkung:</strong> {{ f.auswirkung }}</p>
+  {% if f.nachweise %}<p><strong>Nachweise:</strong></p><ul>{% for n in f.nachweise %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  <p class="antwort">Antwort: ______________________________________________</p>
+  {% endif %}
+</section>
+{% endfor %}
+<p class="gedaempft"><small>Regeln mit Quellen: docs/steuerregeln.md. Kein Ersatz für Steuerberatung.</small></p>
+{% endblock %}

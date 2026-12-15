@@ -36,6 +36,7 @@
 
 <h2>Noch zu bestätigen (⚠️)</h2>
 <ul>{% for id, text in offene_regeln.items() %}<li><strong>{{ id }}</strong>: {{ text }}</li>{% endfor %}</ul>
+{% if not export %}<p class="kein-druck"><a href="{{ basis }}/jahr/{{ jahr }}/steuerberater">→ Fragen an den Steuerberater (mit deinen Zahlen, druckbar)</a></p>{% endif %}
 
 <h2>Monate</h2>
 <div class="tabelle">

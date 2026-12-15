@@ -180,3 +180,6 @@ body.laedt::before { content: ""; position: fixed; top: 0; left: 0; height: 4px;
 @keyframes laedt-balken { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 @media (prefers-reduced-motion: reduce) { body.laedt::before { animation: none; width: 100%; } }
 .laedt-knopf { opacity: 0.6; pointer-events: none; }
+section.frage { border-top: 1px solid #ddd; padding-top: 0.4rem; margin-top: 1rem; break-inside: avoid; }
+section.frage h2 small { font-weight: normal; }
+p.antwort { margin-top: 0.8rem; color: #555; }

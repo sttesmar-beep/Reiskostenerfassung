@@ -85,7 +85,8 @@ Ist das Projekt neu (Abschnitt „Dieses Projekt“ noch leer), zuerst `PROJEKTS
     (0,38 €/km bzw. ggf. tatsächliche Kosten – prüfen), Wege Unterkunft–Büro als Arbeitsweg. Echte Dienstreisen
     (andere Orte) zusätzlich als Reisekosten. App unterscheidet: Familienheimfahrt, Unterkunft am Arbeitsort,
     Arbeitstag im Büro, Dienstreise.
-  - Typische Woche: Di hin, Do zurück (2 Hotelnächte, 3 Bürotage, 1 Familienheimfahrt). Erfasst werden immer die
+  - Typische Woche: Di hin, Do zurück (2 Hotelnächte, 3 Bürotage, 1 Familienheimfahrt); ab 2027 Di hin, Mi zurück
+    (1 Hotelnacht, 2 Bürotage). Erfasst werden immer die
     tatsächlichen Tage, kein fester Wochenplan. Derzeit keine Dienstreisen. Vorarbeitgeber 2026 vorerst nicht berücksichtigt.
   - Pkw nur als Ausnahme (Kilometersatz je Jahr in Tabelle).
   - Verpflegungspauschalen aus Abfahrts-/Ankunftszeiten; Kürzung bei gestellten Mahlzeiten.

@@ -19,7 +19,16 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from starlette.datastructures import FormData, UploadFile
 
-from reisekosten import belege, eingaben, export, gmail_routen, google_zugang, pruefungen, rechnung
+from reisekosten import (
+    belege,
+    eingaben,
+    export,
+    gmail_routen,
+    google_zugang,
+    pruefungen,
+    rechnung,
+    steuerberater,
+)
 from reisekosten.berechnung import (
     POSITIONSART_TEXT,
     Aufenthalt,
@@ -1045,6 +1054,21 @@ def steuerjahr(request: Request, db: Db, jahr: int) -> HTMLResponse:
     if isinstance(daten, str):
         return _seite(request, "fehler.html", f"Steuerjahr {jahr}", 404, meldung=daten)
     return _seite(request, "jahr.html", f"Steuerjahr {jahr}", **export.vorlagenwerte(daten), export=False)
+
+
+@router.get("/jahr/{jahr}/steuerberater")
+def steuerjahr_fragen(request: Request, db: Db, jahr: int) -> HTMLResponse:
+    """Fragen an den Steuerberater zu den offenen Regeln (⚠️), mit den Zahlen des Jahres; druckbar."""
+    if not 2000 <= jahr <= 2100:
+        return _nicht_gefunden(request)
+    daten = _jahresdaten(db, jahr, _heute(request))
+    if isinstance(daten, str):
+        return _seite(request, "fehler.html", f"Steuerjahr {jahr}", 404, meldung=daten)
+    return _seite(
+        request, "steuerberater.html", f"Fragen an den Steuerberater {jahr}", jahr=jahr,
+        fragen=steuerberater.fragen(daten), gesamt=daten.auswertung.gesamt,
+        luecken=pruefungen.grunddaten_luecken(daten.grunddaten),
+    )  # fmt: skip
 
 
 @router.get("/jahr/{jahr}/export.zip")

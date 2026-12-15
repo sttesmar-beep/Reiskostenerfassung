@@ -102,7 +102,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 57  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 58  # neue Route? Hier bewusst erhöhen.
     # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
     assert [
         (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)

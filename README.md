@@ -79,6 +79,8 @@ SNAPSHOTS_AKTUALISIEREN=1 uv run pytest
    Blättern mit „‹ früher“ / „später ›“ (um den gewählten Zeitraum) oder auf dem Handy durch Wischen.
 5. **BahnCard**: Karte mit Zahlungsdatum und Preis; Vergleich mit Pauschalen und Amortisation.
 6. **Übersicht → WISO-Eingabehilfe**: Werte für WISO, Aufstellung zum Drucken („Als PDF speichern“), ZIP mit allen Belegen.
+   Von dort **„Fragen an den Steuerberater“**: je noch offene Regel (⚠️) eine konkrete Frage mit den Zahlen des
+   Jahres, der Auswirkung bei anderer Entscheidung und den nötigen Nachweisen – zum Ausdrucken mit Antwortzeile.
 7. **System**: laufende Version, „Update verfügbar“ mit Änderungen, Update starten (Passwort) mit Fortschritt
    (Einrichtung: `docs/betrieb.md`, „Update aus der App“).
 8. Auf dem Handy in Chrome: Menü → „App installieren“ / „Zum Startbildschirm hinzufügen“.
