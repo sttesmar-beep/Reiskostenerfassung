@@ -313,3 +313,17 @@ BOOKING_INKL = (
     .replace("€ 130,26", "€ 1.122,00")
     .replace("Frühstück kostet € 15,00 pro Person pro Nacht", "Frühstück inbegriffen")
 )
+
+
+def mehrseitig(seiten: list[bytes]) -> bytes:
+    """Fügt einseitige Test-PDFs zu einem PDF zusammen (pypdf ist ohnehin Abhängigkeit)."""
+    import io
+
+    from pypdf import PdfReader, PdfWriter
+
+    schreiber = PdfWriter()
+    for seite in seiten:
+        schreiber.add_page(PdfReader(io.BytesIO(seite)).pages[0])
+    puffer = io.BytesIO()
+    schreiber.write(puffer)
+    return puffer.getvalue()

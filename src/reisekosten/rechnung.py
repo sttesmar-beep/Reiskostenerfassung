@@ -21,7 +21,7 @@ from reisekosten.berechnung import Positionsart
 
 log = logging.getLogger(__name__)
 
-MAX_SEITEN = 10
+MAX_SEITEN = 30  # Text-PDFs: Auslesen ist billig (keine Texterkennung)
 MIN_ZEICHEN = 20  # weniger Text im PDF: wahrscheinlich ein Scan → Texterkennung
 MAX_ZEILEN_VORAUS = 3  # Bei manchen Hotels steht der Betrag einige Zeilen unter der Beschreibung
 MAX_ZWISCHENZEILEN = 10  # davon unabhängig: Zwischenzeilen nur mit Preis pro Nacht
@@ -144,29 +144,48 @@ class Vorschlag:
         return not (self.positionen or self.anreise or self.abreise or self.hotel)
 
 
-def text_aus_pdf(inhalt: bytes) -> str:
-    """Text aller Seiten (höchstens MAX_SEITEN); leer, wenn das PDF keinen Text hat oder kaputt ist."""
+def _pdf_lesen(inhalt: bytes) -> tuple[str, int]:
+    """Text der ersten MAX_SEITEN Seiten und die Seitenzahl; ("", 0), wenn das PDF verschlüsselt oder
+    kaputt ist. Der Text ist leer, wenn das PDF keinen Text hat (Scan)."""
     from pypdf import PdfReader  # erst hier laden: nur beim Auslesen gebraucht
 
     try:
         leser = PdfReader(io.BytesIO(inhalt))
         if leser.is_encrypted:
-            return ""
-        seiten = leser.pages[:MAX_SEITEN]
-        return "\n".join(seite.extract_text() or "" for seite in seiten)
+            return "", 0
+        seiten = leser.pages
+        return "\n".join(seite.extract_text() or "" for seite in seiten[:MAX_SEITEN]), len(seiten)
     except Exception:  # pypdf wirft je nach Defekt sehr verschiedene Fehler
         log.warning("PDF konnte nicht gelesen werden", exc_info=True)
-        return ""
+        return "", 0
+
+
+def text_aus_pdf(inhalt: bytes) -> str:
+    """Text aller Seiten (höchstens MAX_SEITEN); leer, wenn das PDF keinen Text hat oder kaputt ist."""
+    return _pdf_lesen(inhalt)[0]
+
+
+def _seitenhinweis(seiten: int, gelesen: int) -> str | None:
+    if seiten <= gelesen:
+        return None
+    return (
+        f"Das PDF hat {seiten} Seiten – ausgelesen wurden nur die ersten {gelesen}. "
+        "Beträge und Daten auf den übrigen Seiten bitte selbst prüfen."
+    )
 
 
 def lies_datei(inhalt: bytes, mime: str) -> Vorschlag:
     """Vorschlag aus einer hochgeladenen Rechnung: PDF-Text, sonst Texterkennung (Foto, Scan)."""
     from reisekosten import texterkennung
 
+    seiten = 0
     if mime == "application/pdf":
-        text = text_aus_pdf(inhalt)
+        text, seiten = _pdf_lesen(inhalt)
         if len("".join(text.split())) >= MIN_ZEICHEN:
-            return lies_rechnung(text)
+            v = lies_rechnung(text)
+            if hinweis := _seitenhinweis(seiten, MAX_SEITEN):
+                v.hinweise.append(hinweis)
+            return v
     elif mime not in texterkennung.BILDENDUNGEN:
         v = Vorschlag()
         v.hinweise.append(
@@ -183,6 +202,8 @@ def lies_datei(inhalt: bytes, mime: str) -> Vorschlag:
     v = lies_rechnung(texterkennung.text_erkennen(inhalt, mime), texterkennung=True)
     if not v.leer:
         v.hinweise.insert(0, "Per Texterkennung gelesen – Beträge und Daten besonders sorgfältig prüfen.")
+    if hinweis := _seitenhinweis(seiten, texterkennung.MAX_SEITEN):
+        v.hinweise.append(hinweis)
     return v
 
 
