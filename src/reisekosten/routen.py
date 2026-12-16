@@ -23,8 +23,10 @@ from reisekosten import (
     belege,
     eingaben,
     export,
+    feiertage,
     gmail_routen,
     google_zugang,
+    homeoffice,
     pruefungen,
     rechnung,
     steuerberater,
@@ -47,6 +49,7 @@ from reisekosten.berechnung import (
     dhf_verpflegungsende,
     kostenuebersicht,
     plus_monate,
+    tage_in_wochen,
     vergleiche_bahncard,
     werte_jahr_aus,
     wochenkosten,
@@ -56,11 +59,14 @@ from reisekosten.eingaben import Ungueltig
 from reisekosten.seiten import rendere
 from reisekosten.speicher import (
     Beleg,
+    bestaetige_homeoffice_monat,
     bestaetige_woche,
     bestaetigte_wochen,
     entwurf_zuordnen,
     fuege_position_hinzu,
     gmail_zu_entwurf,
+    homeoffice_monate,
+    homeoffice_tage,
     lade_aufenthalt,
     lade_beleg,
     lade_entwurf,
@@ -79,13 +85,14 @@ from reisekosten.speicher import (
     loesche_position,
     loesche_positionen_von,
     nimm_bestaetigung_zurueck,
+    nimm_homeoffice_monat_zurueck,
     setze_bahncard_gueltigkeit,
     setze_stand,
     speichere_aufenthalt,
     speichere_grunddaten,
     transaktion,
 )
-from reisekosten.steuersaetze import UnbekanntesSteuerjahr
+from reisekosten.steuersaetze import UnbekanntesSteuerjahr, saetze
 from reisekosten.web import Angemeldet, Db, einstellungen, pfad, pflicht_anmeldung
 
 log = logging.getLogger(__name__)
@@ -132,10 +139,11 @@ def _nicht_gefunden(request: Request) -> HTMLResponse:
 
 
 def _auswertung(
-    ergebnis: Ergebnis, jahr: int, g: Grunddaten, karten: tuple[BahnCard, ...]
+    db: Db, ergebnis: Ergebnis, jahr: int, g: Grunddaten, karten: tuple[BahnCard, ...], alle: list[Aufenthalt]
 ) -> Jahresauswertung | str:
+    """alle: sämtliche Wochen (auch gebuchte), damit dort kein Homeoffice-Tag zählt (HO-02)."""
     try:
-        return werte_jahr_aus(ergebnis, jahr, g, karten)
+        return werte_jahr_aus(ergebnis, jahr, g, karten, homeoffice_tage(db), alle)
     except UnbekanntesSteuerjahr as fehler:
         return str(fehler)
 
@@ -150,7 +158,7 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
     heute = _heute(request)
     ergebnis = berechne(alle, g)  # je Woche, auch gebuchte (vorläufig)
     karten = liste_bahncards(db)
-    auswertung = _auswertung(berechne(abgerechnet(alle), g), jahr, g, karten)
+    auswertung = _auswertung(db, berechne(abgerechnet(alle), g), jahr, g, karten, alle)
     im_jahr = [a for a in alle if jahr in (a.anreise.year, a.abreise.year)]
     jahre = sorted(
         {_aktuelles_jahr(request), jahr} | {a.abreise.year for a in alle} | {a.anreise.year for a in alle}
@@ -178,7 +186,10 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
         auswertung=auswertung,
         diagramm=None if isinstance(auswertung, str) else monatsdiagramm(auswertung.monate),
         offen=_offen(db, alle, heute)["anzahl"],
-        weitere_hinweise=[h for h in weitere if not h.startswith("Grunddaten")],
+        weitere_hinweise=[
+            *(h for h in weitere if not h.startswith("Grunddaten")),
+            *_homeoffice_hinweise(db, g, jahr, heute),
+        ],
         stornofristen=pruefungen.stornofristen(alle, heute),
         ueberschneidungen=[
             (a, b) for a, b in pruefungen.ueberschneidungen(alle) if a in im_jahr or b in im_jahr
@@ -430,6 +441,7 @@ def _grunddaten_werte(g: Grunddaten) -> dict[str, str]:
         "km_familienheimfahrt": "" if g.km_familienheimfahrt is None else str(g.km_familienheimfahrt),
         "km_arbeitsweg": "" if g.km_arbeitsweg is None else str(g.km_arbeitsweg),
         "fahrtkostenvariante": g.fahrtkostenvariante.value,
+        "bundesland": g.bundesland,
     }
 
 
@@ -443,8 +455,9 @@ def _grunddaten_seite(
     except Ungueltig:
         pass
     return _seite(
-        request, "grunddaten.html", "Grunddaten", status, werte=werte, fehler=fehler, dhf_ende=dhf_ende
-    )
+        request, "grunddaten.html", "Grunddaten", status, werte=werte, fehler=fehler, dhf_ende=dhf_ende,
+        bundeslaender=feiertage.BUNDESLAENDER,
+    )  # fmt: skip
 
 
 @router.get("/grunddaten")
@@ -460,6 +473,9 @@ async def grunddaten_speichern(request: Request, db: Db) -> Response:
         variante = werte["fahrtkostenvariante"]
         if variante not in {v.value for v in Fahrtkostenvariante}:
             raise Ungueltig("Fahrtkosten: unbekannte Variante.")
+        werte["bundesland"] = werte["bundesland"] or feiertage.STANDARD
+        if werte["bundesland"] not in feiertage.BUNDESLAENDER:
+            raise Ungueltig("Bundesland für Feiertage: bitte aus der Liste wählen.")
         g = Grunddaten(
             dhf_beginn=eingaben.datum(werte["dhf_beginn"], "Beginn der doppelten Haushaltsführung"),
             wohnort=eingaben.text(werte["wohnort"], "Wohnort", 100),
@@ -469,11 +485,157 @@ async def grunddaten_speichern(request: Request, db: Db) -> Response:
             ),
             km_arbeitsweg=eingaben.ganzzahl(werte["km_arbeitsweg"], "Entfernung Unterkunft–Büro", 0, 1000),
             fahrtkostenvariante=Fahrtkostenvariante(variante),
+            bundesland=werte["bundesland"],
         )
     except Ungueltig as fehler:
         return _grunddaten_seite(request, werte, str(fehler), 400)
     speichere_grunddaten(db, g)
     return _weiter(request, "/")
+
+
+# --- Homeoffice (HO-01 bis HO-04): Vorschlag je Monat, Nutzer bestätigt ------------------------------------
+
+_MONAT = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
+
+
+def _ho_monat(text: str) -> tuple[int, int] | None:
+    treffer = _MONAT.fullmatch(text)
+    if not treffer or not 2000 <= int(treffer.group(1)) <= 2100:
+        return None
+    return int(treffer.group(1)), int(treffer.group(2))
+
+
+def _monat_text(monat: str) -> str:
+    return f"{monat[5:]}/{monat[:4]}"
+
+
+def _homeoffice_hinweise(db: Db, g: Grunddaten, jahr: int, heute: date) -> list[str]:
+    offen = homeoffice.offene_monate(g.dhf_beginn, jahr, heute, homeoffice_monate(db))
+    if not offen:
+        return []
+    return [
+        f"Homeoffice-Tage noch nicht bestätigt: {', '.join(_monat_text(m) for m in offen)} – unter "
+        "„Homeoffice“ prüfen und bestätigen; sie zählen erst danach."
+    ]
+
+
+def _nachbarmonat(jahr: int, monat: int, schritt: int) -> str:
+    j, m = divmod(jahr * 12 + monat - 1 + schritt, 12)
+    return f"{j}-{m + 1:02d}"
+
+
+def _homeoffice_seite(
+    request: Request, db: Db, jahr: int, monat: int, fehler: str = "", status: int = 200
+) -> HTMLResponse:
+    heute = _heute(request)
+    g = lade_grunddaten(db)
+    alle = liste_aufenthalte(db)
+    schluessel = f"{jahr}-{monat:02d}"
+    bestaetigt = homeoffice_monate(db)
+    tage = homeoffice.vorschlag(jahr, monat, alle, g.dhf_beginn, g.bundesland, bestaetigte_wochen(db))
+    if schluessel in bestaetigt:
+        gewaehlt = {t for t in homeoffice_tage(db) if t.strftime("%Y-%m") == schluessel}
+    else:
+        gewaehlt = {t.datum for t in tage if t.vorschlag and t.datum <= heute}
+    offen = set(homeoffice.offene_monate(g.dhf_beginn, jahr, heute, bestaetigt))
+    gezaehlt = {t for t in homeoffice_tage(db) if t.year == jahr}
+    monate = [
+        (
+            f"{jahr}-{m:02d}",
+            m,
+            "bestaetigt"
+            if f"{jahr}-{m:02d}" in bestaetigt
+            else "offen"
+            if f"{jahr}-{m:02d}" in offen
+            else "",
+            sum(1 for t in gezaehlt if t.month == m),
+        )
+        for m in range(1, 13)
+    ]
+    auswertung = _auswertung(db, berechne(abgerechnet(alle), g), jahr, g, liste_bahncards(db), alle)
+    try:
+        satz = saetze(jahr)
+    except UnbekanntesSteuerjahr:
+        satz = None
+    return _seite(
+        request, "homeoffice.html", "Homeoffice", status, jahr=jahr, monat=monat, schluessel=schluessel,
+        tage=tage, gewaehlt=gewaehlt, ist_bestaetigt=schluessel in bestaetigt, heute=heute,
+        bestaetigt_am=date.fromisoformat(bestaetigt[schluessel][:10]) if schluessel in bestaetigt else None,
+        monate=monate, auswertung=auswertung, satz=satz,
+        frueher=_nachbarmonat(jahr, monat, -1), spaeter=_nachbarmonat(jahr, monat, 1),
+        laeuft_noch=date(jahr, monat, 1) <= heute < homeoffice.monatstage(jahr, monat)[-1],
+        zukunft=date(jahr, monat, 1) > heute, fehler=fehler, grunddaten=g,
+        bundesland=feiertage.BUNDESLAENDER.get(g.bundesland, g.bundesland),
+    )  # fmt: skip
+
+
+@router.get("/homeoffice")
+def homeoffice_ansicht(request: Request, db: Db, monat: str = "") -> HTMLResponse:
+    heute = _heute(request)
+    if not monat:  # zuerst der älteste offene Monat, sonst der laufende
+        g = lade_grunddaten(db)
+        bestaetigt = homeoffice_monate(db)
+        offen = [
+            m
+            for j in (heute.year - 1, heute.year)
+            for m in homeoffice.offene_monate(g.dhf_beginn, j, heute, bestaetigt)
+        ]
+        monat = offen[0] if offen else f"{heute:%Y-%m}"
+    gewaehlt = _ho_monat(monat)
+    if gewaehlt is None:
+        return _nicht_gefunden(request)
+    return _homeoffice_seite(request, db, *gewaehlt)
+
+
+@router.post("/homeoffice/{monat}")
+async def homeoffice_bestaetigen(request: Request, db: Db, monat: str) -> Response:
+    form = await request.form()
+    await form.close()
+    gewaehlt = _ho_monat(monat)
+    if gewaehlt is None:
+        return _nicht_gefunden(request)
+    jahr, m = gewaehlt
+    heute = _heute(request)
+    try:
+        if date(jahr, m, 1) > heute:
+            raise Ungueltig("Dieser Monat hat noch nicht begonnen.")
+        in_wochen = tage_in_wochen(liste_aufenthalte(db))
+        beginn = lade_grunddaten(db).dhf_beginn
+        tage = []
+        for text in form.getlist("tag"):
+            tag = eingaben.datum(text if isinstance(text, str) else "", "Tag")
+            if tag is None or tag.strftime("%Y-%m") != monat:
+                raise Ungueltig("Tag gehört nicht zu diesem Monat.")
+            if tag > heute:
+                raise Ungueltig(f"{eingaben.datum_de(tag)} liegt in der Zukunft.")
+            if beginn is None or tag < beginn:
+                raise Ungueltig(
+                    f"{eingaben.datum_de(tag)} liegt vor dem Beginn der doppelten Haushaltsführung "
+                    "(Vorarbeitgeber wird nicht berücksichtigt)."
+                )
+            if tag in in_wochen:
+                raise Ungueltig(
+                    f"{eingaben.datum_de(tag)} liegt in einer erfassten Woche (Fahrt oder Büro) – "
+                    "dort zählt kein Homeoffice (HO-02)."
+                )
+            tage.append(tag)
+    except Ungueltig as fehler:
+        return _homeoffice_seite(request, db, jahr, m, str(fehler), 400)
+    jetzt: datetime = request.app.state.uhr()
+    bestaetige_homeoffice_monat(db, monat, tage, jetzt.isoformat(timespec="seconds"))
+    log.info("Homeoffice %s bestätigt: %d Tage", monat, len(set(tage)))
+    return _weiter(request, f"/homeoffice?monat={monat}")
+
+
+@router.post("/homeoffice/{monat}/zuruecknehmen")
+async def homeoffice_zuruecknehmen(request: Request, db: Db, monat: str) -> Response:
+    form = await request.form()
+    await form.close()
+    if _ho_monat(monat) is None:
+        return _nicht_gefunden(request)
+    nimm_homeoffice_monat_zurueck(db, monat)
+    log.info("Homeoffice %s: Bestätigung zurückgenommen", monat)
+    return _weiter(request, f"/homeoffice?monat={monat}")
 
 
 # --- Aufenthalte ------------------------------------------------------------------------------------
@@ -947,7 +1109,7 @@ def _bahncard_seite(
     ergebnis = berechne(abgerechnet(alle), g)
     vergleiche = []
     for jahr in jahre:
-        auswertung = _auswertung(ergebnis, jahr, g, karten)
+        auswertung = _auswertung(db, ergebnis, jahr, g, karten, alle)
         vergleiche.append((vergleiche_bahncard(alle, karten, jahr), auswertung))
     belege_je_karte: dict[int, list[Beleg]] = {}
     for b in liste_belege(db):
@@ -1070,7 +1232,7 @@ def _jahresdaten(db: Db, jahr: int, heute: date) -> export.Jahresdaten | str:
     alle = liste_aufenthalte(db)
     karten = liste_bahncards(db)
     ergebnis = berechne(abgerechnet(alle), g)  # gebuchte Wochen zählen erst mit Rechnung
-    auswertung = _auswertung(ergebnis, jahr, g, karten)
+    auswertung = _auswertung(db, ergebnis, jahr, g, karten, alle)
     if isinstance(auswertung, str):
         return auswertung
     return export.Jahresdaten(
@@ -1086,6 +1248,7 @@ def _jahresdaten(db: Db, jahr: int, heute: date) -> export.Jahresdaten | str:
         pruefhinweise=(
             *pruefungen.hinweise_fuer_jahr(alle, g.dhf_beginn, jahr, heute, bestaetigte_wochen(db)),
             *pruefungen.weitere_hinweise(alle, g, karten, jahr, heute, auswertung),
+            *_homeoffice_hinweise(db, g, jahr, heute),
         ),
     )
 

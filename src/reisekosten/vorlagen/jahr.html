@@ -41,15 +41,15 @@
 <h2>Monate</h2>
 <div class="tabelle">
 <table>
-  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
+  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Homeoffice</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
   <tbody>
   {%- for m in j.monate %}
-    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
+    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.homeoffice | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
   {%- endfor %}
   {%- if j.fahrtkosten_angesetzt != j.fahrtkosten_pauschal %}
-    <tr><td colspan="6">BahnCard statt Pauschalen (BC-02)</td><td class="zahl">{{ (j.fahrtkosten_angesetzt - j.fahrtkosten_pauschal) | euro }}</td></tr>
+    <tr><td colspan="7">BahnCard statt Pauschalen (BC-02)</td><td class="zahl">{{ (j.fahrtkosten_angesetzt - j.fahrtkosten_pauschal) | euro }}</td></tr>
   {%- endif %}
-    <tr class="summe"><td colspan="6">Werbungskosten {{ jahr }}</td><td class="zahl">{{ j.gesamt | euro }}</td></tr>
+    <tr class="summe"><td colspan="7">Werbungskosten {{ jahr }}</td><td class="zahl">{{ j.gesamt | euro }}</td></tr>
   </tbody>
 </table>
 </div>
@@ -75,6 +75,12 @@
   {% endif %}
 </section>
 {% endfor %}
+
+{% if j.homeoffice_daten %}
+<h2>{{ symbol("laptop") }} Homeoffice-Tage</h2>
+<p>{{ j.homeoffice_tage }} Tag{% if j.homeoffice_tage != 1 %}e{% endif %} (HO-01), angesetzt {{ j.homeoffice_betrag | euro }} (HO-03):
+  <small>{% for t in j.homeoffice_daten %}{{ t | datum_kurz }}{% if not loop.last %}, {% endif %}{% endfor %}</small></p>
+{% endif %}
 
 {% if karten %}
 <h2>{{ symbol("zug") }} BahnCard</h2>

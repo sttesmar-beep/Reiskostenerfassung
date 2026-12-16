@@ -5,7 +5,7 @@ genannt wird. Beträge stehen zusätzlich je Steuerjahr in der Satz-Tabelle der 
 
 Status: ✅ bestätigt (Quelle gefunden) · ⚠️ zu prüfen (mit Steuerberater/Lohnsteuerhilfeverein bestätigen)
 
-Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14 (Steuerjahr 2026), 2026-12-15 (Steuerjahr 2027), nur Inland.
+Kein Ersatz für Steuerberatung. Stand der Recherche: 2026-12-14 (Steuerjahr 2026), 2026-12-15 (Steuerjahr 2027), 2026-12-16 (Homeoffice), nur Inland.
 
 ## Ausgangslage (Auftraggeber)
 - Arbeitnehmer, Werbungskosten (Anlage N). Erste Tätigkeitsstätte: Büro am Arbeitgebersitz.
@@ -61,6 +61,14 @@ Erscheinen des BMF-Schreibens erneut prüfen (docs/betrieb.md, „Jährlich: Ste
 | BC-03 | Selbst gekaufte BahnCard 100: voll absetzbar im Zahlungsjahr, wenn sich die Karte beruflich amortisiert; private Nutzung dann unerheblich | – | ✅ | [12], [13] |
 | BC-04 | Amortisation zusätzlich über die Gültigkeit der Karte (z. B. 15.09.–14.09. des Folgejahres; Wochen mit Rückfahrt in der Gültigkeit) – nur Anzeige neben BC-03; angesetzt wird die Karte unverändert im Zahlungsjahr (§ 11 EStG). Welcher Zeitraum zählt, ist offen | – | ⚠️ | – (offene Frage, Steuerberater) |
 
+## Homeoffice (Tagespauschale)
+| ID | Regel | Wert 2026/2027 | Status | Quelle |
+|---|---|---|---|---|
+| HO-01 | Tagespauschale je Tag, an dem überwiegend in der häuslichen Wohnung gearbeitet und die erste Tätigkeitsstätte nicht aufgesucht wird (§ 4 Abs. 5 Satz 1 Nr. 6c EStG); kein Arbeitszimmer nötig | 6 € | ✅ | [20], [21], [22] |
+| HO-02 | Kein Homeoffice-Tag an An-, Abreise- oder Bürotagen einer erfassten Woche (auch gebuchter Wochen) – dort wird die erste Tätigkeitsstätte aufgesucht | – | – (folgt aus HO-01) | [20] |
+| HO-03 | Höchstbetrag im Kalenderjahr (210 Tage) | 1.260 € | ✅ | [20], [21], [22] |
+| HO-04 | Vorschlag der App: Mo–Fr ab Beginn der doppelten Haushaltsführung, ohne Tage erfasster Wochen, ohne als „ohne Aufenthalt“ bestätigte Wochen (Urlaub) und ohne Feiertage (Bundesland in den Grunddaten, Standard Hessen = Arbeitsort). Gezählt werden nur je Monat bestätigte Tage | – | – (Hilfe der App, keine Steuerregel) | – |
+
 ## Dienstreise (derzeit nicht genutzt)
 | ID | Regel | Wert 2026 | Status | Quelle |
 |---|---|---|---|---|
@@ -92,3 +100,6 @@ Erscheinen des BMF-Schreibens erneut prüfen (docs/betrieb.md, „Jährlich: Ste
 17. [mein-nettogehalt: Pendlerpauschale 2027](https://mein-nettogehalt.de/pendlerpauschale-2027/)
 18. [rechner-portal: Doppelte Haushaltsführung (Unterkunftsgrenze 2027)](https://rechner-portal.de/finanzen/steuern/doppelte-haushaltsfuehrung-rechner)
 19. [mileagepilot: Dienstreise-Kilometersatz 2026/2027](https://mileagepilot.com/de/dienstreise-kilometerpauschale)
+20. [Haufe: Arbeitszimmer – Tagespauschale](https://www.haufe.de/id/beitrag/arbeitszimmer-4-tagespauschale-HI15404471.html)
+21. [Bund der Steuerzahler: Werbungskosten-ABC](https://www.steuerzahler.de/service/wissenswertes/werbungskosten-abc/)
+22. [Bund der Steuerzahler BW: Arbeitnehmer-News März 2026](https://steuerzahler.de/fileadmin/user_upload/LV_Baden-W%C3%BCrttemberg/BdSt_AN_News_fuer_Arbeitnehmer_Maerz_2026_Pendlerpauschale.pdf)

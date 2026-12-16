@@ -26,6 +26,7 @@ ARTEN: tuple[tuple[str, str], ...] = (
     ("fahrten", "Fahrten"),
     ("unterkunft", "Unterkunft"),
     ("weitere", "Sonstiges"),
+    ("homeoffice", "Homeoffice"),
 )
 
 

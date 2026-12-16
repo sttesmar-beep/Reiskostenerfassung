@@ -55,16 +55,18 @@ def lade_grunddaten(db: sqlite3.Connection) -> Grunddaten:
         km_familienheimfahrt=z["km_familienheimfahrt"],
         km_arbeitsweg=z["km_arbeitsweg"],
         fahrtkostenvariante=Fahrtkostenvariante(z["fahrtkostenvariante"]),
+        bundesland=z["bundesland"],
     )
 
 
 def speichere_grunddaten(db: sqlite3.Connection, g: Grunddaten) -> None:
     db.execute(
         "INSERT INTO grunddaten (id, dhf_beginn, wohnort, arbeitsort, km_familienheimfahrt, km_arbeitsweg,"
-        " fahrtkostenvariante) VALUES (1, ?, ?, ?, ?, ?, ?)"
+        " fahrtkostenvariante, bundesland) VALUES (1, ?, ?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(id) DO UPDATE SET dhf_beginn = excluded.dhf_beginn, wohnort = excluded.wohnort,"
         " arbeitsort = excluded.arbeitsort, km_familienheimfahrt = excluded.km_familienheimfahrt,"
-        " km_arbeitsweg = excluded.km_arbeitsweg, fahrtkostenvariante = excluded.fahrtkostenvariante",
+        " km_arbeitsweg = excluded.km_arbeitsweg, fahrtkostenvariante = excluded.fahrtkostenvariante,"
+        " bundesland = excluded.bundesland",
         (
             g.dhf_beginn.isoformat() if g.dhf_beginn else None,
             g.wohnort,
@@ -72,6 +74,7 @@ def speichere_grunddaten(db: sqlite3.Connection, g: Grunddaten) -> None:
             g.km_familienheimfahrt,
             g.km_arbeitsweg,
             g.fahrtkostenvariante.value,
+            g.bundesland,
         ),
     )
 
@@ -480,3 +483,39 @@ def bestaetige_woche(db: sqlite3.Connection, montag: date, grund: str, zeit: str
 
 def nimm_bestaetigung_zurueck(db: sqlite3.Connection, montag: date) -> None:
     db.execute("DELETE FROM woche_bestaetigt WHERE montag = ?", (montag.isoformat(),))
+
+
+# --- Homeoffice (HO-01): nur bestätigte Monate zählen ----------------------------------------------------
+
+
+def homeoffice_monate(db: sqlite3.Connection) -> dict[str, str]:
+    """Bestätigte Monate ("JJJJ-MM") → Zeitpunkt der Bestätigung."""
+    return {
+        z["monat"]: z["bestaetigt"]
+        for z in db.execute("SELECT monat, bestaetigt FROM homeoffice_monat ORDER BY monat")
+    }
+
+
+def homeoffice_tage(db: sqlite3.Connection) -> list[date]:
+    return [date.fromisoformat(z["tag"]) for z in db.execute("SELECT tag FROM homeoffice_tag ORDER BY tag")]
+
+
+def bestaetige_homeoffice_monat(db: sqlite3.Connection, monat: str, tage: list[date], zeit: str) -> None:
+    """Ersetzt die Tage des Monats durch die gewählten (alles oder nichts)."""
+    if any(t.strftime("%Y-%m") != monat for t in tage):
+        raise ValueError("Homeoffice-Tag außerhalb des Monats")
+    with transaktion(db):
+        db.execute(
+            "INSERT INTO homeoffice_monat (monat, bestaetigt) VALUES (?, ?)"
+            " ON CONFLICT(monat) DO UPDATE SET bestaetigt = excluded.bestaetigt",
+            (monat, zeit),
+        )
+        db.execute("DELETE FROM homeoffice_tag WHERE monat = ?", (monat,))
+        db.executemany(
+            "INSERT INTO homeoffice_tag (tag, monat) VALUES (?, ?)",
+            [(t.isoformat(), monat) for t in sorted(set(tage))],
+        )
+
+
+def nimm_homeoffice_monat_zurueck(db: sqlite3.Connection, monat: str) -> None:
+    db.execute("DELETE FROM homeoffice_monat WHERE monat = ?", (monat,))  # Tage per ON DELETE CASCADE

@@ -57,7 +57,7 @@ def test_migration_9_bahncard_gueltigkeit(
         "INSERT INTO bahncard (bezeichnung, zahlungsdatum, preis, versteuert) VALUES (?, ?, ?, ?)",
         ("BahnCard 100", "2026-10-31", "4899.00", 1),
     )
-    assert migriere(db) == 9
+    assert migriere(db) == len(SCHEMA_VERSIONEN)
     zeile = db.execute("SELECT gueltig_ab, gueltig_bis, preis FROM bahncard").fetchone()
     db.close()
     assert tuple(zeile) == (None, None, "4899.00")

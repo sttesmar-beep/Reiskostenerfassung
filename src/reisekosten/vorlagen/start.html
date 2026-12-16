@@ -133,7 +133,7 @@
     {%- endfor %}
   </svg>
   <figcaption class="legende">
-    {%- for art, text in [("verpflegung", "Verpflegung"), ("fahrten", "Fahrten"), ("unterkunft", "Unterkunft"), ("weitere", "Sonstiges")] %}
+    {%- for art, text in [("verpflegung", "Verpflegung"), ("fahrten", "Fahrten"), ("unterkunft", "Unterkunft"), ("weitere", "Sonstiges"), ("homeoffice", "Homeoffice")] %}
     <span><i class="punkt-d {{ art }}"></i>{{ text }}</span>
     {%- endfor %}
     <span class="gedaempft">Zahl über der Säule: Summe in €{% if d.mit_erstattung %} (nach Abzug der Erstattung; die Säule zeigt die Kosten davor){% endif %}</span>
@@ -142,10 +142,10 @@
 {% endif %}
 <div class="tabelle">
 <table>
-  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
+  <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Homeoffice</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
   <tbody>
   {%- for m in auswertung.monate %}
-    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
+    <tr><td>{{ m.monat | monat }}</td><td class="zahl">{{ m.verpflegung | euro }}</td><td class="zahl">{{ m.fahrten | euro }}</td><td class="zahl">{{ m.unterkunft | euro }}</td><td class="zahl">{{ m.weitere | euro }}</td><td class="zahl">{{ m.homeoffice | euro }}</td><td class="zahl">{{ m.erstattungen | euro }}</td><td class="zahl">{{ m.summe | euro }}</td></tr>
   {%- endfor %}
   </tbody>
 </table>

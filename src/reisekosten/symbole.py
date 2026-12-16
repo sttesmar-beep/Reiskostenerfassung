@@ -76,6 +76,9 @@ _PFADE: dict[str, str] = {
         '<path d="M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
     ),
     "mehr": ('<circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.6"/>'),
+    "laptop": (
+        '<rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 19h19M10 19l.5-1.5h3L14 19"/>'
+    ),
     "mond": '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 }
 

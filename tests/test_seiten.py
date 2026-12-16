@@ -89,7 +89,8 @@ def _fachrouten() -> list[tuple[str, str]]:
             .replace("{montag}", "2026-09-28")
             .replace("{anhang_id}", "0123456789abcdef:1")
             .replace("{nachricht_id}", "0123456789abcdef")
-            .replace("{kennung}", "0123456789abcdef"),
+            .replace("{kennung}", "0123456789abcdef")
+            .replace("{monat}", "2026-10"),
         )
         for r in [
             *routen.router.routes,
@@ -103,7 +104,7 @@ def _fachrouten() -> list[tuple[str, str]]:
 
 
 def test_alle_fachrouten_erfasst() -> None:
-    assert len(_fachrouten()) == 59  # neue Route? Hier bewusst erhöhen.
+    assert len(_fachrouten()) == 62  # neue Route? Hier bewusst erhöhen.
     # Ohne Anmeldung erreichbar ist nur der Rückruf von Google (geschützt durch state und PKCE).
     assert [
         (sorted(r.methods or ()), r.path) for r in gmail_routen.oeffentlich.routes if isinstance(r, APIRoute)
@@ -721,7 +722,7 @@ def test_handy_menue_vier_hauptpunkte_und_mehr(c: TestClient) -> None:
     seite = c.get("/bahncard").text
     nav = seite[seite.index('<nav class="haupt"') : seite.index("</nav>")]
     breit = re.findall(r'<li class="nur-breit"><a [^>]*>.*?<span>([^<]+)</span>', nav, re.S)
-    assert breit == ["Kosten", "BahnCard", "Grunddaten", "System"]
+    assert breit == ["Kosten", "Homeoffice", "BahnCard", "Grunddaten", "System"]
     mehr = nav[nav.index('<li class="mehr">') :]
     assert re.findall(r"<span>([^<]+)</span></a>", mehr) == breit  # dieselben Punkte unter „Mehr“
     assert '<summary class="aktiv">' in mehr  # BahnCard liegt unter „Mehr“

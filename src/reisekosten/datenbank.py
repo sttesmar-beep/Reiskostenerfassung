@@ -175,6 +175,19 @@ SCHEMA_VERSIONEN: tuple[str, ...] = (
     ALTER TABLE bahncard ADD COLUMN gueltig_ab TEXT;
     ALTER TABLE bahncard ADD COLUMN gueltig_bis TEXT;
     """,
+    # 10: Homeoffice-Tage (HO-01) – nur bestätigte Monate zählen; Bundesland für den Feiertags-Vorschlag
+    """
+    ALTER TABLE grunddaten ADD COLUMN bundesland TEXT NOT NULL DEFAULT 'HE';
+    CREATE TABLE homeoffice_monat (
+        monat TEXT PRIMARY KEY CHECK (monat GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+        bestaetigt TEXT NOT NULL
+    );
+    CREATE TABLE homeoffice_tag (
+        tag TEXT PRIMARY KEY,
+        monat TEXT NOT NULL REFERENCES homeoffice_monat(monat) ON DELETE CASCADE,
+        CHECK (substr(tag, 1, 7) = monat)
+    );
+    """,
 )
 
 

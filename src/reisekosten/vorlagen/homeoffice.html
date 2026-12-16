@@ -1,0 +1,68 @@
+{% extends "basis.html" %}
+{% block inhalt %}
+<h1>{{ symbol("laptop") }} Homeoffice</h1>
+<p class="gedaempft">Tage, an denen du überwiegend zu Hause gearbeitet hast und nicht im Büro warst:
+  {% if satz %}{{ satz.homeoffice_tag | euro }} je Tag, höchstens {{ satz.homeoffice_max_jahr | euro }} im Jahr{% else %}für {{ jahr }} sind noch keine Sätze hinterlegt{% endif %} (HO-01, HO-03).
+  Die App schlägt die Tage vor – <strong>gezählt wird erst, was du je Monat bestätigst</strong>.</p>
+{% if fehler %}<p role="alert">{{ fehler }}</p>{% endif %}
+{% if not grunddaten.dhf_beginn %}<p class="hinweis">Für den Vorschlag fehlt der Beginn der doppelten Haushaltsführung. <a href="{{ basis }}/grunddaten">Grunddaten ausfüllen</a></p>{% endif %}
+
+<h2 class="zeitraum">{{ monat | monat }} {{ jahr }}</h2>
+<nav class="blaettern" aria-label="Monat wechseln">
+  <a class="knopf leise" href="{{ basis }}/homeoffice?monat={{ frueher }}">‹ früher</a>
+  <a class="knopf leise" href="{{ basis }}/homeoffice?monat={{ heute.strftime('%Y-%m') }}">Heute</a>
+  <a class="knopf leise" href="{{ basis }}/homeoffice?monat={{ spaeter }}">später ›</a>
+</nav>
+
+{% if zukunft %}
+<p class="gedaempft">Dieser Monat hat noch nicht begonnen.</p>
+{% else %}
+{% if ist_bestaetigt %}
+<p class="hinweis status-gut">{{ symbol("haken", "gut") }} Bestätigt: <strong>{{ gewaehlt | length }} Tag{% if gewaehlt | length != 1 %}e{% endif %}</strong>{% if bestaetigt_am %} <small>(am {{ bestaetigt_am | datum }})</small>{% endif %}. Ändern: Haken setzen oder entfernen und erneut bestätigen.</p>
+{% else %}
+<p class="hinweis">{{ symbol("warnung", "warn") }} Noch nicht bestätigt – unten der Vorschlag{% if laeuft_noch %} (Monat läuft noch; künftige Tage kommen später dazu){% endif %}.
+  Urlaub, Krankheit oder Tage im Büro bitte abwählen.</p>
+{% endif %}
+<form method="post" action="{{ basis }}/homeoffice/{{ schluessel }}" class="ho-monat">
+  <div class="ho-kopf" aria-hidden="true">{% for w in ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] %}<span>{{ w }}</span>{% endfor %}</div>
+  <ul class="ho-tage">
+  {%- for t in tage %}
+    {%- set gesperrt = t.datum > heute or t.gesperrt %}
+    <li class="wt-{{ t.datum.weekday() }}{% if t.datum.weekday() >= 5 %} wochenende{% endif %}{% if gesperrt %} gesperrt{% endif %}">
+      <label><input type="checkbox" name="tag" value="{{ t.datum.isoformat() }}"{% if t.datum in gewaehlt %} checked{% endif %}{% if gesperrt %} disabled{% endif %}>
+        <span class="tag">{{ t.datum | wochentag }} {{ t.datum | datum_kurz }}</span>
+        {%- if t.grund and t.grund != "Wochenende" %}<small>{{ t.grund }}</small>{% elif t.datum > heute %}<small>noch nicht</small>{% endif %}</label>
+    </li>
+  {%- endfor %}
+  </ul>
+  <p><button type="submit">{{ symbol("haken") }} {{ "Erneut bestätigen" if ist_bestaetigt else "Monat bestätigen" }}</button></p>
+</form>
+{% if ist_bestaetigt %}
+<form method="post" action="{{ basis }}/homeoffice/{{ schluessel }}/zuruecknehmen" data-rueckfrage="Bestätigung für {{ monat | monat }} {{ jahr }} zurücknehmen? Die Tage zählen dann nicht mehr.">
+  <p><button type="submit" class="leise">Bestätigung zurücknehmen</button></p>
+</form>
+{% endif %}
+{% endif %}
+
+<h2>Jahr {{ jahr }}</h2>
+{% if auswertung is not string %}
+<div class="karten">
+  <div class="karte"><div class="gedaempft">Gezählte Tage</div><div class="wert">{{ auswertung.homeoffice_tage }}</div></div>
+  <div class="karte"><div class="gedaempft">Homeoffice-Pauschale</div><div class="wert">{{ auswertung.homeoffice_betrag | euro }}</div></div>
+</div>
+{% endif %}
+<div class="tabelle">
+<table>
+  <thead><tr><th>Monat</th><th>Stand</th><th class="zahl">Tage</th></tr></thead>
+  <tbody>
+  {%- for schl, m, stand, anzahl in monate %}
+    <tr{% if schl == schluessel %} class="aktiv"{% endif %}><td><a href="{{ basis }}/homeoffice?monat={{ schl }}">{{ m | monat }}</a></td>
+      <td>{% if stand == "bestaetigt" %}{{ symbol("haken", "gut") }} bestätigt{% elif stand == "offen" %}{{ symbol("warnung", "warn") }} offen{% else %}<span class="gedaempft">–</span>{% endif %}</td>
+      <td class="zahl">{{ anzahl if stand == "bestaetigt" else "" }}</td></tr>
+  {%- endfor %}
+  </tbody>
+</table>
+</div>
+<p class="gedaempft"><small>Vorschlag (HO-04): Montag bis Freitag ab Beginn der doppelten Haushaltsführung, ohne Tage erfasster Wochen,
+  ohne als „ohne Aufenthalt“ bestätigte Wochen (z. B. Urlaub) und ohne Feiertage in {{ bundesland }} (änderbar unter <a href="{{ basis }}/grunddaten">Grunddaten</a>).</small></p>
+{% endblock %}

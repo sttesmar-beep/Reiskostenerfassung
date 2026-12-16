@@ -29,6 +29,14 @@
     <input name="km_arbeitsweg" value="{{ werte.km_arbeitsweg }}" inputmode="numeric">
     <small>Üblicher Wert; je Woche änderbar (AW-01).</small>
   </label>
+  <label>Feiertage nach Bundesland
+    <select name="bundesland">
+      {%- for kuerzel, name in bundeslaender.items() %}
+      <option value="{{ kuerzel }}"{% if werte.bundesland == kuerzel %} selected{% endif %}>{{ name }}{% if kuerzel == "HE" %} (Arbeitsort){% endif %}</option>
+      {%- endfor %}
+    </select>
+    <small>Nur für den Vorschlag der Homeoffice-Tage (HO-04).</small>
+  </label>
   <p class="breit"><button type="submit">Speichern</button></p>
 </form>
 {% endblock %}

@@ -29,6 +29,7 @@ from reisekosten.berechnung import (
 from reisekosten.eingaben import datum_de, euro
 from reisekosten.seiten import rendere, statische_datei
 from reisekosten.speicher import Beleg
+from reisekosten.steuersaetze import saetze
 
 POSTENART_TEXT = {
     Postenart.VERPFLEGUNG_8H: "Verpflegung An-/Abreisetag (VP-01)",
@@ -39,6 +40,7 @@ POSTENART_TEXT = {
     Postenart.UNTERKUNFT: "Unterkunft (DHF-02)",
     Postenart.WEITERE: "Sonstige Kosten",
     Postenart.ERSTATTUNG: "Erstattung Arbeitgeber (VP-05)",
+    Postenart.HOMEOFFICE: "Homeoffice-Tag (HO-01)",
 }
 
 # Regeln, die mit Steuerberater/Lohnsteuerhilfeverein zu bestätigen sind (docs/steuerregeln.md, Status ⚠️)
@@ -138,6 +140,15 @@ def wiso_abschnitte(d: Jahresdaten) -> tuple[Abschnitt, ...]:
         Feld("Kontrolle: Wege zur Arbeit", euro(j.arbeitswege_betrag), "WISO rechnet selbst"),
     ]
     reisen = (Feld("Dienstreisen (Reisekosten)", "keine erfasst", "Derzeit keine Dienstreisen"),)
+    homeoffice = (
+        Feld("Tagespauschale: Anzahl Tage (Homeoffice)", _zahl(j.homeoffice_tage), "nur bestätigte Monate"),
+        Feld(
+            "Kontrolle: Homeoffice-Pauschale",
+            euro(j.homeoffice_betrag),
+            f"{euro(saetze(d.jahr).homeoffice_tag)} je Tag, "
+            f"höchstens {euro(saetze(d.jahr).homeoffice_max_jahr)} (HO-03)",
+        ),
+    )
     return (
         Abschnitt(
             "1. Doppelte Haushaltsführung",
@@ -150,6 +161,11 @@ def wiso_abschnitte(d: Jahresdaten) -> tuple[Abschnitt, ...]:
             tuple(wege),
         ),
         Abschnitt("3. Reisekosten", "Arbeitnehmer → Werbungskosten → Reisekosten", reisen),
+        Abschnitt(
+            "4. Homeoffice",
+            "Arbeitnehmer → Werbungskosten → Arbeitszimmer / Homeoffice → Tagespauschale",
+            homeoffice,
+        ),
     )
 
 
@@ -243,6 +259,22 @@ def posten_csv(d: Jahresdaten) -> str:
                     _de(j.unterkunft_gekappt[m] - b),
                 ]
             )
+    satz = saetze(d.jahr).homeoffice_tag
+    for tag in j.homeoffice_daten:
+        w.writerow([datum_de(tag), "", "", "", "", POSTENART_TEXT[Postenart.HOMEOFFICE], "", _de(satz)])
+    if (ho_vor_grenze := satz * j.homeoffice_tage) > j.homeoffice_betrag:
+        w.writerow(
+            [
+                "",
+                "",
+                "",
+                "",
+                "",
+                "Jahresgrenze Homeoffice (HO-03)",
+                "",
+                _de(j.homeoffice_betrag - ho_vor_grenze),
+            ]
+        )
     if j.fahrtkosten_angesetzt != j.fahrtkosten_pauschal:
         w.writerow(
             [

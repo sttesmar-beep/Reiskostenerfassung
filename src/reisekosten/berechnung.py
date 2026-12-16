@@ -27,6 +27,7 @@ class Postenart(StrEnum):
     UNTERKUNFT = "unterkunft"
     WEITERE = "weitere"
     ERSTATTUNG = "erstattung"
+    HOMEOFFICE = "homeoffice"
 
 
 class Positionsart(StrEnum):
@@ -67,6 +68,7 @@ class Grunddaten:
     km_familienheimfahrt: int | None = None
     km_arbeitsweg: int | None = None
     fahrtkostenvariante: Fahrtkostenvariante = Fahrtkostenvariante.PAUSCHALEN
+    bundesland: str = "HE"  # nur für Feiertage im Homeoffice-Vorschlag (HO-04)
 
 
 @dataclass(frozen=True)
@@ -310,10 +312,18 @@ class Monatszeile:
     unterkunft: Decimal  # nach Monatsgrenze DHF-02
     weitere: Decimal
     erstattungen: Decimal  # positiv, wird abgezogen
+    homeoffice: Decimal = NULL  # HO-01, vor der Jahresgrenze HO-03
 
     @property
     def summe(self) -> Decimal:
-        return self.verpflegung + self.fahrten + self.unterkunft + self.weitere - self.erstattungen
+        return (
+            self.verpflegung
+            + self.fahrten
+            + self.unterkunft
+            + self.weitere
+            + self.homeoffice
+            - self.erstattungen
+        )
 
 
 @dataclass(frozen=True)
@@ -340,17 +350,60 @@ class Jahresauswertung:
     gesamt: Decimal
     hinweise: tuple[str, ...]
     monate: tuple[Monatszeile, ...] = ()
+    homeoffice_daten: tuple[date, ...] = ()  # gezählte Tage (HO-01, HO-02)
+    homeoffice_betrag: Decimal = NULL  # nach Jahresgrenze (HO-03)
+
+    @property
+    def homeoffice_tage(self) -> int:
+        return len(self.homeoffice_daten)
 
 
 def _summe(posten: list[Posten], *arten: Postenart) -> Decimal:
     return sum((p.betrag for p in posten if p.art in arten), NULL)
 
 
+def tage_in_wochen(aufenthalte: Iterable[Aufenthalt]) -> set[date]:
+    """HO-02: An-, Abreise- und Bürotage aller erfassten Wochen (auch gebuchte) – dort kein Homeoffice."""
+    tage: set[date] = set()
+    for a in aufenthalte:
+        tag = a.anreise.date()
+        while tag <= a.abreise.date():
+            tage.add(tag)
+            tag += timedelta(days=1)
+    return tage
+
+
+def _homeoffice_posten(
+    jahr: int, tage: Iterable[date], aufenthalte: Iterable[Aufenthalt]
+) -> tuple[list[Posten], list[str]]:
+    """HO-01/HO-02: je bestätigtem Homeoffice-Tag die Tagespauschale, außer an Tagen in einer Woche."""
+    s = saetze(jahr)
+    belegt = tage_in_wochen(aufenthalte)
+    posten, hinweise = [], []
+    for tag in sorted({t for t in tage if t.year == jahr}):
+        if tag in belegt:
+            hinweise.append(
+                f"Homeoffice {tag:%d.%m.%Y}: Tag liegt in einer erfassten Woche (Fahrt oder Büro) – "
+                "nicht gezählt (HO-02). Unter „Homeoffice“ korrigieren."
+            )
+        else:
+            posten.append(Posten(0, tag, Postenart.HOMEOFFICE, s.homeoffice_tag))
+    return posten, hinweise
+
+
 def werte_jahr_aus(
-    ergebnis: Ergebnis, jahr: int, g: Grunddaten, bahncards: tuple[BahnCard, ...] = ()
+    ergebnis: Ergebnis,
+    jahr: int,
+    g: Grunddaten,
+    bahncards: tuple[BahnCard, ...] = (),
+    homeoffice: Iterable[date] = (),
+    aufenthalte: Iterable[Aufenthalt] = (),
 ) -> Jahresauswertung:
+    """homeoffice: bestätigte Homeoffice-Tage; aufenthalte: alle Wochen (auch gebuchte) für HO-02."""
     s = saetze(jahr)
     posten = [p for p in ergebnis.posten if p.datum.year == jahr]
+    ho_posten, ho_hinweise = _homeoffice_posten(jahr, homeoffice, aufenthalte)
+    posten += ho_posten
     je_monat: dict[int, Decimal] = defaultdict(lambda: NULL)
     for p in posten:
         if p.art == Postenart.UNTERKUNFT:
@@ -377,7 +430,17 @@ def werte_jahr_aus(
     unterkunft = sum(gekappt.values(), NULL)
     weitere = _summe(posten, Postenart.WEITERE)
     erstattungen = -_summe(posten, Postenart.ERSTATTUNG)
-    gesamt = max(NULL, verpflegung + fahrt_angesetzt + unterkunft + weitere - erstattungen)
+    homeoffice_vor_grenze = _summe(posten, Postenart.HOMEOFFICE)
+    homeoffice_betrag = min(homeoffice_vor_grenze, s.homeoffice_max_jahr)  # HO-03
+    hinweise += ho_hinweise
+    if homeoffice_betrag < homeoffice_vor_grenze:
+        hinweise.append(
+            f"Homeoffice: {homeoffice_vor_grenze:.2f} € auf {s.homeoffice_max_jahr:.2f} € "
+            "im Jahr begrenzt (HO-03)."
+        )
+    gesamt = max(
+        NULL, verpflegung + fahrt_angesetzt + unterkunft + weitere + homeoffice_betrag - erstattungen
+    )
     return Jahresauswertung(
         jahr=jahr,
         verpflegung_tage_8h=sum(1 for p in posten if p.art == Postenart.VERPFLEGUNG_8H),
@@ -401,6 +464,8 @@ def werte_jahr_aus(
         gesamt=gesamt,
         hinweise=tuple(hinweise),
         monate=_monate(posten, gekappt),
+        homeoffice_daten=tuple(p.datum for p in ho_posten),
+        homeoffice_betrag=homeoffice_betrag,
     )
 
 
@@ -418,6 +483,7 @@ def _monate(posten: list[Posten], unterkunft_gekappt: dict[int, Decimal]) -> tup
                 unterkunft=unterkunft_gekappt.get(monat, NULL),
                 weitere=_summe(im_monat, Postenart.WEITERE),
                 erstattungen=-_summe(im_monat, Postenart.ERSTATTUNG),
+                homeoffice=_summe(im_monat, Postenart.HOMEOFFICE),
             )
         )
     return tuple(zeilen)

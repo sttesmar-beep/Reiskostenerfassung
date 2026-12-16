@@ -8,8 +8,10 @@ from reisekosten.berechnung import Monatszeile
 from reisekosten.diagramm import ARTEN, HOEHE, monatsdiagramm
 
 
-def zeile(monat: int, v: str = "0", f: str = "0", u: str = "0", w: str = "0", e: str = "0") -> Monatszeile:
-    return Monatszeile(monat, D(v), D(f), D(u), D(w), D(e))
+def zeile(
+    monat: int, v: str = "0", f: str = "0", u: str = "0", w: str = "0", e: str = "0", h: str = "0"
+) -> Monatszeile:
+    return Monatszeile(monat, D(v), D(f), D(u), D(w), D(e), D(h))
 
 
 def test_nichts_darzustellen() -> None:
@@ -23,7 +25,7 @@ def test_saeulen_proportional_und_im_bild() -> None:
     sep, okt = d.saeulen
     assert [s.monat for s in d.saeulen] == [9, 10]
     assert sep.summe == D("400") and okt.summe == D("840.50")  # Summe aus berechnung.py
-    assert [t.art for t in okt.teile] == [a for a, _ in ARTEN]  # Reihenfolge = Legende
+    assert [t.art for t in okt.teile] == [a for a, _ in ARTEN][:4]  # Reihenfolge = Legende
     assert [t.art for t in sep.teile] == ["verpflegung", "fahrten", "unterkunft"]  # Null-Teile fehlen
     for s in d.saeulen:
         assert 0 <= s.oben < d.grundlinie <= HOEHE
@@ -66,3 +68,10 @@ def test_euro_ganz_kaufmaennisch_gerundet() -> None:
     assert euro_ganz(D("2.50")) == "3"  # nicht Banker-Rundung
     assert euro_ganz(D("1234567.49")) == "1.234.567"
     assert euro_ganz(D("0")) == "0"
+
+
+def test_homeoffice_als_fuenfte_art() -> None:
+    d = monatsdiagramm([zeile(11, "0", "300", "720", h="60")])
+    assert d is not None
+    assert [t.art for t in d.saeulen[0].teile] == ["fahrten", "unterkunft", "homeoffice"]
+    assert d.saeulen[0].summe == D("1080")
