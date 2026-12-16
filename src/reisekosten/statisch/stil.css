@@ -328,3 +328,97 @@ body.app.laedt::before { background: linear-gradient(90deg, #0a84ff, #5e5ce6); b
   }
   .symbol { display: none; }
 }
+
+/* ---- Feinschliff (App) -------------------------------------------------------------------------------- */
+td.zeitraum { white-space: nowrap; }
+body.app :is(h1, h2, h3) { text-wrap: balance; }
+body.app p { text-wrap: pretty; }
+body.app ::selection { background: rgba(0, 102, 204, 0.22); }
+body.app .tabelle { scrollbar-width: thin; scrollbar-color: rgba(120, 120, 128, 0.4) transparent; }
+body.app .tabelle tbody tr { transition: background-color 0.12s ease; }
+body.app .tabelle tbody tr:hover { background: rgba(0, 102, 204, 0.05); }
+body.app tr.geplant small {
+  display: inline-block; font-style: normal; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.01em;
+  padding: 0.05rem 0.5rem; border-radius: 999px; background: rgba(46, 125, 50, 0.12); color: #1f6b28;
+}
+/* Erste Kennzahl als hervorgehobene Karte (Gesamtbetrag) */
+body.app .karten .karte:first-child {
+  background: linear-gradient(135deg, #1a7ae0 0%, #5e5ce6 100%); color: #fff; border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 14px 32px -14px rgba(60, 70, 220, 0.55);
+}
+body.app .karten .karte:first-child .gedaempft { color: rgba(255, 255, 255, 0.82); }
+body.app .karte { transition: transform 0.18s ease, box-shadow 0.18s ease; }
+@media (hover: hover) { body.app .karte:hover { transform: translateY(-2px); } }
+/* Anmeldung: mittige Glaskarte */
+body.app main:has(input[autocomplete="current-password"]) { max-width: 24rem; padding-top: 12vh; }
+body.app main:has(input[autocomplete="current-password"]) h1 { text-align: center; }
+body.app main:has(input[autocomplete="current-password"]) form {
+  background: var(--glas); border: 1px solid var(--glas-rand); border-radius: 1.25rem; box-shadow: var(--glas-schatten);
+  padding: 1.25rem 1.25rem 0.5rem;
+}
+body.app main:has(input[autocomplete="current-password"]) button { width: 100%; }
+/* Weiche Seitenwechsel (Browser mit View Transitions); bei „Bewegung reduzieren“ aus */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.18s; }
+}
+
+/* ---- Dunkelmodus (folgt der Einstellung des Geräts; nur App – Export und Druck bleiben hell) ---------- */
+@media (prefers-color-scheme: dark) {
+  body.app {
+    color-scheme: dark;
+    --text: #f2f2f7;
+    --gedaempft: #a4a9b4;
+    --linie: rgba(255, 255, 255, 0.1);
+    --flaeche: rgba(255, 255, 255, 0.06);
+    --akzent: #5aa9ff;
+    --fehler: #ff6b62;
+    --glas: rgba(36, 38, 48, 0.62);
+    --glas-rand: rgba(255, 255, 255, 0.08);
+    --glas-schatten: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 36px -16px rgba(0, 0, 0, 0.7);
+    --warnung-flaeche: rgba(255, 196, 0, 0.12);
+    --warnung-linie: rgba(255, 196, 0, 0.35);
+    background:
+      radial-gradient(55rem 38rem at 0% 0%, rgba(40, 90, 200, 0.35), transparent 62%),
+      radial-gradient(48rem 36rem at 100% 8%, rgba(150, 50, 140, 0.28), transparent 60%),
+      radial-gradient(60rem 46rem at 45% 105%, rgba(20, 130, 110, 0.25), transparent 62%),
+      #0d0f14;
+  }
+  body.app nav.haupt { background: rgba(20, 22, 28, 0.7); border-bottom-color: rgba(255, 255, 255, 0.08); }
+  body.app nav.haupt a:hover { background: rgba(255, 255, 255, 0.08); }
+  body.app nav.haupt a[aria-current="page"] { background: rgba(90, 169, 255, 0.16); }
+  body.app :is(input, select, textarea) { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16); color: var(--text); }
+  body.app :is(input, select, textarea)::placeholder { color: #7d828d; }
+  body.app :is(input, select, textarea):focus { box-shadow: 0 0 0 4px rgba(90, 169, 255, 0.25); }
+  body.app :is(button, .knopf) { background: linear-gradient(180deg, #2b8af0, #0a6ad8); }
+  body.app :is(button.leise, a.knopf.leise, a.leise-link) { background: rgba(255, 255, 255, 0.06); border-color: rgba(90, 169, 255, 0.4); color: var(--akzent); }
+  body.app button.gefahr { background: linear-gradient(180deg, #ff5a52, #d93a32); }
+  body.app [role="alert"] { background: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.35); color: #ffb3ad; }
+  body.app .tabelle tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+  body.app tr.summe td { border-top-color: rgba(255, 255, 255, 0.3); }
+  body.app tr.geplant small { background: rgba(80, 200, 100, 0.16); color: #8fe09a; }
+  body.app ::selection { background: rgba(90, 169, 255, 0.35); }
+  body.app ul.mails > li { border-color: var(--glas-rand); }
+  body.app section.frage { border-top-color: var(--glas-rand); }
+  body.app p.antwort { color: var(--gedaempft); }
+  body.app pre.protokoll { background: rgba(0, 0, 0, 0.35); }
+  body.app .vorschau.doppelt { color: #ffcf70; }
+  body.app .storno.bald, body.app .schritte li.fehler { color: #ff8a80; }
+  body.app .schritte li { color: #8b909a; }
+  body.app .schritte li.erledigt { color: #7ed98a; }
+  body.app .schritte li.aktiv { color: var(--text); }
+  body.app .kalender .kopfzeile span, body.app .kalender .kw { color: #a4a9b4; }
+  body.app .kalender .tag.fremd { color: #5d626c; }
+  body.app .kalender .woche.fehlt .kw { background: rgba(255, 69, 58, 0.16); color: #ff8a80; }
+  body.app .balken.fehlt { background: transparent; color: #ff8a80 !important; border-color: #ff8a80; }
+  body.app .punkt.fehlt { border-color: #ff8a80; }
+  body.app .planliste li.jetzt { outline-color: var(--akzent); }
+  body.app.laedt::after { background: rgba(60, 62, 72, 0.85); }
+}
+@media print {
+  /* Druck immer hell, auch wenn das Gerät dunkel eingestellt ist */
+  body.app { color-scheme: light; --text: #1c1c1e; --gedaempft: #5a6270; --akzent: #0066cc; --linie: #d7dce2; color: #1c1c1e;
+    background: #fff; }
+  body.app .karten .karte:first-child { background: none; color: inherit; }
+  body.app .karten .karte:first-child .gedaempft { color: var(--gedaempft); }
+}

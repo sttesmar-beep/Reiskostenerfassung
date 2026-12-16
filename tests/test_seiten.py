@@ -647,3 +647,59 @@ def test_bahncard_gueltigkeit(c: TestClient) -> None:  # BC-04
         ).status_code
         == 400
     )
+
+
+# --- Oberfläche: Menü-Markierung, kurzes Datum, Dunkelmodus ----------------------------------------------
+
+
+def _aktiver_menuepunkt(seite: str) -> list[str]:
+    return re.findall(r'aria-current="page">(?:(?!</a>).)*?<span>([^<]+)</span>', seite, re.S)
+
+
+def test_menue_markiert_die_richtige_seite(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c)
+    assert _aktiver_menuepunkt(c.get(f"/aufenthalte/{nr}").text) == ["Übersicht"]  # bestehende Woche
+    assert _aktiver_menuepunkt(c.get("/aufenthalte/neu").text) == ["Neue Woche"]
+    assert _aktiver_menuepunkt(c.get("/").text) == ["Übersicht"]
+    assert _aktiver_menuepunkt(c.get("/bahncard").text) == ["BahnCard"]
+
+
+def test_wochentabelle_kurzes_datum(c: TestClient) -> None:
+    _grunddaten(c)
+    nr = _woche(c)
+    seite = c.get("/?jahr=2026").text
+    zelle = re.search(rf'<td class="zeitraum"><a href="/reisekosten/aufenthalte/{nr}">([^<]+)</a>', seite)
+    assert zelle, "Zeitraum-Zelle fehlt"
+    assert re.fullmatch(
+        r"(Mo|Di|Mi|Do|Fr|Sa|So) \d\d\.\d\d\. – (Mo|Di|Mi|Do|Fr|Sa|So) \d\d\.\d\d\.", zelle.group(1)
+    )
+
+
+def test_dunkelmodus_nur_in_der_app() -> None:
+    from importlib.resources import files
+
+    css = files("reisekosten").joinpath("statisch", "stil.css").read_text("utf-8")
+    start = css.index("@media (prefers-color-scheme: dark)")
+    block = css[start : css.index("\n}\n", start)]
+    selektoren = re.findall(r"\n  ([^{}@/]+?)\s*\{", block)
+    assert len(selektoren) >= 10
+    assert all(s.startswith("body.app") for s in selektoren), [
+        s for s in selektoren if not s.startswith("body.app")
+    ]
+    from reisekosten.seiten import rendere
+
+    seite = rendere("fehler.html", titel="x", meldung="x", basis="/r", aktiv="fehler.html")
+    assert '<meta name="color-scheme" content="light dark">' in seite
+    assert 'media="(prefers-color-scheme: dark)"' in seite  # eigene Statusleistenfarbe
+
+
+def test_druck_immer_hell() -> None:
+    """Der letzte Druck-Block steht nach dem Dunkelmodus und setzt Hintergrund und Schrift hell."""
+    from importlib.resources import files
+
+    css = files("reisekosten").joinpath("statisch", "stil.css").read_text("utf-8")
+    letzter_druck = css.rindex("@media print")
+    assert letzter_druck > css.index("@media (prefers-color-scheme: dark)")
+    block = css[letzter_druck:]
+    assert "background: #fff" in block and "color-scheme: light" in block

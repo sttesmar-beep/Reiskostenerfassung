@@ -112,6 +112,11 @@ def datum_de(wert: date | datetime | None) -> str:
     return "" if wert is None else f"{wert:%d.%m.%Y}"
 
 
+def datum_kurz(wert: date | datetime) -> str:
+    """Tag und Monat ohne Jahr (15.09.) – für Listen, deren Überschrift das Jahr schon nennt."""
+    return f"{wert:%d.%m.}"
+
+
 def zeit_de(wert: datetime) -> str:
     return f"{wert:%d.%m.%Y %H:%M}"
 

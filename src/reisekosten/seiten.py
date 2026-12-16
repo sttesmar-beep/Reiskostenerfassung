@@ -32,6 +32,7 @@ _umgebung.filters.update(
     euro=eingaben.euro,
     prozent=eingaben.prozent_de,
     datum=eingaben.datum_de,
+    datum_kurz=eingaben.datum_kurz,
     zeit=eingaben.zeit_de,
     wochentag=eingaben.wochentag,
     monat=lambda m: MONATE[m - 1],

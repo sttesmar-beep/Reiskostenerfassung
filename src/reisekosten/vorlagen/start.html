@@ -96,7 +96,7 @@
   {%- for a in aufenthalte | reverse %}
   {%- set z = zeilen[a.id] %}
     <tr{% if a.stand == "gebucht" %} class="geplant"{% endif %}>
-      <td><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum }} – {{ a.abreise | wochentag }} {{ a.abreise | datum }}</a>
+      <td class="zeitraum"><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum_kurz }} – {{ a.abreise | wochentag }} {{ a.abreise | datum_kurz }}</a>
         {%- if a.stand == "gebucht" %}<br><small>gebucht · vorläufig</small>{% endif %}</td>
       <td>{{ a.unterkunft_name }}</td>
       <td class="zahl">{{ z.get("verpflegung") | euro }}</td>
