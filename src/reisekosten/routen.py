@@ -21,6 +21,7 @@ from starlette.datastructures import FormData, UploadFile
 
 from reisekosten import (
     belege,
+    belegnamen,
     eingaben,
     export,
     feiertage,
@@ -1067,6 +1068,20 @@ BELEG_CSP = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sand
 _INLINE = {"application/pdf", "image/jpeg", "image/png", "image/webp"}
 
 
+def _download_name(db: Db, b: Beleg) -> str:
+    """Derselbe sprechende Name wie im ZIP (ohne Ordner); ohne Woche/Karte der bereinigte Originalname."""
+    if b.aufenthalt_id is not None:
+        a = lade_aufenthalt(db, b.aufenthalt_id)
+        gruppe = [x for x in liste_belege(db) if x.aufenthalt_id == b.aufenthalt_id]
+        namen = belegnamen.belegnamen(gruppe, [a] if a else [], [])
+    else:
+        gruppe = [x for x in liste_belege(db) if x.bahncard_id == b.bahncard_id]
+        namen = belegnamen.belegnamen(gruppe, [], liste_bahncards(db))
+    if b.id in namen:
+        return belegnamen.dateiname(namen[b.id])
+    return belege.sicherer_dateiname(b.originalname)
+
+
 @router.get("/belege/{beleg_id}")
 def beleg_anzeigen(request: Request, db: Db, beleg_id: int) -> Response:
     b = lade_beleg(db, beleg_id)
@@ -1079,7 +1094,7 @@ def beleg_anzeigen(request: Request, db: Db, beleg_id: int) -> Response:
     return FileResponse(
         datei,
         media_type=b.typ,
-        filename=belege.sicherer_dateiname(b.originalname),
+        filename=_download_name(db, b),
         content_disposition_type="inline" if b.typ in _INLINE else "attachment",
         headers={"Content-Security-Policy": BELEG_CSP},
     )

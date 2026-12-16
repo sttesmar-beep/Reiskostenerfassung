@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from reisekosten import belege as belegdateien
+from reisekosten.belegnamen import belegnamen
 from reisekosten.berechnung import (
     POSITIONSART_TEXT,
     Aufenthalt,
@@ -99,12 +100,27 @@ def wiso_abschnitte(d: Jahresdaten) -> tuple[Abschnitt, ...]:
             "–",
             "Nicht berechnet (keine Regel in docs/steuerregeln.md); mit BahnCard ohne Zusatzkosten.",
         ),
-        Feld("Anzahl Familienheimfahrten", _zahl(j.familienheimfahrten)),
         Feld(
-            "Entfernung Wohnung–Beschäftigungsort (km)",
+            "Familienheimfahrten und Telefonate: Tatsächlich durchgeführte Heimfahrten",
+            _zahl(j.familienheimfahrten),
+            "höchstens eine je Woche (DHF-06); nur abgerechnete Wochen",
+        ),
+        Feld(
+            "Familienheimfahrten und Telefonate: Tatsächlich durchgeführte Telefonate mit der Familie",
+            "0",
+            "nicht erfasst (nur statt einer Heimfahrt in Wochen ohne Heimfahrt)",
+        ),
+        Feld(
+            "Entfernungspauschale – Heimfahrten zur Familie bei Nutzung öffentlicher Verkehrsmittel: "
+            "Entfernung (km)",
             _zahl(j.familienheimfahrt_km) if j.familienheimfahrten else "",
+            "im Dialog hinter dem Pfeil",
         ),
         Feld("Kontrolle: Familienheimfahrten", euro(j.familienheimfahrten_betrag), "WISO rechnet selbst"),
+        Feld(
+            "Familienheimfahrten – Flug- und Fährkosten und Kosten für entgeltliche Sammelbeförderungen",
+            euro(Decimal(0)),
+        ),
         Feld(
             "Kosten der Unterkunft am Beschäftigungsort",
             euro(j.unterkunft),
@@ -175,14 +191,9 @@ def _belege_des_jahres(d: Jahresdaten) -> list[Beleg]:
     return [b for b in d.belege if b.aufenthalt_id in ids or b.bahncard_id in karten]
 
 
-def _zip_name(b: Beleg, d: Jahresdaten) -> str:
-    """Sprechender Dateiname im ZIP: Datum_Aufenthalt-n_Beleg-n_Originalname.endung."""
-    endung = Path(b.datei).suffix
-    stamm = Path(belegdateien.sicherer_dateiname(b.originalname)).stem[:50]
-    if b.aufenthalt_id is not None:
-        a = next(a for a in d.aufenthalte if a.id == b.aufenthalt_id)
-        return f"belege/{a.anreise:%Y-%m-%d}_aufenthalt-{a.id}_beleg-{b.id}_{stamm}{endung}"
-    return f"belege/bahncard-{b.bahncard_id}_beleg-{b.id}_{stamm}{endung}"
+def _zip_namen(d: Jahresdaten) -> dict[int, str]:
+    """Sprechende Pfade im ZIP, nach WISO-Abschnitten geordnet (reisekosten.belegnamen)."""
+    return belegnamen(_belege_des_jahres(d), d.aufenthalte, d.karten)
 
 
 def vorlagenwerte(d: Jahresdaten) -> dict[str, Any]:
@@ -205,7 +216,7 @@ def vorlagenwerte(d: Jahresdaten) -> dict[str, Any]:
         "postenart_text": POSTENART_TEXT,
         "positionsart_text": POSITIONSART_TEXT,
         "belege": {a.id: [b for b in belege if b.aufenthalt_id == a.id] for a in d.aufenthalte},
-        "belegnamen": {b.id: _zip_name(b, d) for b in belege},
+        "belegnamen": _zip_namen(d),
         "kartenbelege": [b for b in belege if b.bahncard_id is not None],
         "bahncard": d.bahncard,
         "karten": [k for k in d.karten if k.zahlungsdatum.year == d.jahr],
@@ -310,10 +321,11 @@ def zip_archiv(d: Jahresdaten, datenverzeichnis: Path) -> bytes:
     with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("aufstellung.html", aufstellung_html(d))
         z.writestr("aufstellung.csv", posten_csv(d))
-        for b in _belege_des_jahres(d):
+        namen = _zip_namen(d)
+        for b in sorted(_belege_des_jahres(d), key=lambda b: namen[b.id]):
             datei = belegdateien.pfad(datenverzeichnis, b.datei)
             if datei.is_file():
-                z.write(datei, _zip_name(b, d))
+                z.write(datei, namen[b.id])
             else:
-                z.writestr(_zip_name(b, d) + ".FEHLT.txt", "Die Belegdatei fehlt im Datenverzeichnis.")
+                z.writestr(namen[b.id] + ".FEHLT.txt", "Die Belegdatei fehlt im Datenverzeichnis.")
     return puffer.getvalue()

@@ -265,7 +265,11 @@ def test_beleg_hochladen_und_abrufen(c: TestClient, tmp_path: Path) -> None:
     assert beleg.headers["content-type"] == "application/pdf"
     assert "sandbox" in beleg.headers["content-security-policy"]
     assert beleg.headers["content-disposition"].startswith("inline")
-    assert "Rechnung_ibis" in beleg.headers["content-disposition"]
+    # sprechender Name wie im ZIP (KW der Anreise, Zeitraum, Art, Unterkunft), nicht der Originalname
+    assert beleg.headers["content-disposition"] == (
+        'inline; filename="2026-KW39_2026-09-21_bis_09-24_Rechnung_Hotel-Test.pdf"'
+    )
+    assert "Rechnung_Hotel-Test_2.png" in c.get("/belege/2").headers["content-disposition"]
 
 
 @pytest.mark.parametrize(
@@ -359,15 +363,22 @@ def test_export_zip(c: TestClient) -> None:
     antwort = c.get("/jahr/2026/export.zip")
     assert antwort.headers["content-type"] == "application/zip"
     with zipfile.ZipFile(io.BytesIO(antwort.content)) as z:
-        namen = sorted(z.namelist())
-        assert namen[:2] == ["aufstellung.csv", "aufstellung.html"]
-        assert namen[2] == f"belege/2026-09-21_aufenthalt-{nr}_beleg-1_Rechnung.pdf"
-        assert z.read(namen[2]) == PDF
+        namen = z.namelist()
+        assert namen[:2] == ["aufstellung.html", "aufstellung.csv"]
+        beleg = (
+            "1_Doppelte-Haushaltsfuehrung/Unterkunft/2026-KW39_2026-09-21_bis_09-24_Rechnung_HYPERLINK-x.pdf"
+        )
+        assert namen[2:] == [beleg]
+        assert z.read(beleg) == PDF
         html = z.read("aufstellung.html").decode()
         assert "<style>" in html and "/reisekosten/" not in html  # eigenständig
-        assert f'href="{namen[2]}"' in html
+        assert f'href="{beleg}"' in html
         csv = z.read("aufstellung.csv").decode("utf-8-sig")
     assert "'=HYPERLINK" in csv  # keine Formel beim Öffnen
+    wiso = c.get("/jahr/2026").text  # Feldnamen wie im WISO-Dialog „Familienheimfahrten und Telefonate“
+    assert "Tatsächlich durchgeführte Heimfahrten" in wiso
+    assert "Tatsächlich durchgeführte Telefonate mit der Familie" in wiso
+    assert "Flug- und Fährkosten" in wiso
     zeilen = csv.splitlines()
     assert zeilen[-1].endswith(";407,43")  # 84 + 172,95 + 148,20 + 3 × 0,76
     betraege = [z.rsplit(";", 1)[1] for z in zeilen[1:-1]]
