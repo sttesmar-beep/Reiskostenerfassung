@@ -1,7 +1,7 @@
 {% extends "basis.html" %}
 {#- Übernommen: was daraus wurde, Zurücksetzen (bei offenem Entwurf wird er gelöscht; eine Woche bleibt) #}
 {% macro uebernommen(kennung, text, e) -%}
-<span class="gedaempft">✓ {{ text }}</span>
+<span class="gedaempft">{{ symbol("haken", "gut") }} {{ text }}</span>
 {%- if e.entwurf_id %} <a href="{{ basis }}/entwuerfe/{{ e.entwurf_id }}{% if ansicht %}?ansicht={{ ansicht | urlencode }}{% endif %}">Entwurf öffnen</a>
 {%- elif e.aufenthalt_id %} → <a href="{{ basis }}/aufenthalte/{{ e.aufenthalt_id }}">zur Woche</a>{% endif %}
 <form method="post" action="{{ basis }}/gmail/{{ kennung }}/zuruecksetzen" class="inline"
@@ -50,10 +50,10 @@
     </div>
     {%- set v = vorschau.get(n.id) %}
     {%- if v %}
-    <p class="vorschau">📅 <strong>{{ v.anreise | wochentag }} {{ v.anreise.strftime("%d.%m.") }}–{{ v.abreise | wochentag }} {{ v.abreise | datum }}</strong>
+    <p class="vorschau">{{ symbol("kalender") }} <strong>{{ v.anreise | wochentag }} {{ v.anreise.strftime("%d.%m.") }}–{{ v.abreise | wochentag }} {{ v.abreise | datum }}</strong>
       · KW {{ v.kw }} · {{ v.naechte }} {{ "Nacht" if v.naechte == 1 else "Nächte" }}{% if v.betrag %} · {{ v.betrag }}{% endif %}{% if v.storno %} · stornierbar bis {{ v.storno }}{% endif %}</p>
     {%- if v.woche and not als_buchung %}
-    <p class="vorschau doppelt">⚠️ Woche <a href="{{ basis }}/aufenthalte/{{ v.woche.id }}">{{ v.woche.anreise | wochentag }} {{ v.woche.anreise | datum }} – {{ v.woche.abreise | wochentag }} {{ v.woche.abreise | datum }}</a> schon erfasst ({{ "gebucht" if v.woche.stand.value == "gebucht" else "abgerechnet" }}) – doppelt? Sonst „Zu Woche hinzufügen“.</p>
+    <p class="vorschau doppelt">{{ symbol("warnung", "warn") }} Woche <a href="{{ basis }}/aufenthalte/{{ v.woche.id }}">{{ v.woche.anreise | wochentag }} {{ v.woche.anreise | datum }} – {{ v.woche.abreise | wochentag }} {{ v.woche.abreise | datum }}</a> schon erfasst ({{ "gebucht" if v.woche.stand.value == "gebucht" else "abgerechnet" }}) – doppelt? Sonst „Zu Woche hinzufügen“.</p>
     {%- endif %}
     {%- endif %}
     <div class="zeile">

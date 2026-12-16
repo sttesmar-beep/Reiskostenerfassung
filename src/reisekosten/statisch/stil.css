@@ -236,15 +236,47 @@ body.app nav.haupt a {
 body.app nav.haupt a:hover { background: rgba(118, 118, 128, 0.12); }
 body.app nav.haupt a[aria-current="page"] { background: rgba(0, 102, 204, 0.12); color: var(--akzent); font-weight: 650; }
 body.app nav.haupt a .symbol { color: var(--akzent); }
+/* „Mehr“ gibt es nur auf dem Handy; dort stehen die übrigen Punkte darin */
+nav.haupt li.mehr { display: none; }
+nav.haupt details ul { list-style: none; margin: 0; padding: 0; }
 @media (max-width: 40rem) {
-  /* Handy: Symbol über dem Wort, vier je Zeile (wie eine Tab-Leiste); nicht mitlaufend, spart Platz */
-  body.app nav.haupt { position: static; }
-  body.app nav.haupt ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0.4rem 0.5rem; }
-  body.app nav.haupt a {
-    flex-direction: column; gap: 0.15rem; padding: 0.35rem 0.15rem; border-radius: 0.8rem;
-    font-size: 0.72rem; text-align: center; line-height: 1.2;
+  /* Handy: Tab-Leiste unten (Daumen), fünf Felder: vier Hauptpunkte und „Mehr“ */
+  nav.haupt li.nur-breit { display: none; }
+  nav.haupt li.mehr { display: block; }
+  body.app nav.haupt {
+    position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 8;
+    border-bottom: 0; border-top: 1px solid rgba(60, 60, 67, 0.14);
+    padding-bottom: env(safe-area-inset-bottom, 0);
   }
-  body.app nav.haupt a .symbol { width: 1.45rem; height: 1.45rem; }
+  body.app main { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+  body.app nav.haupt > ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0.3rem 0.4rem; gap: 0; }
+  body.app nav.haupt :is(a, summary) {
+    display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.35rem 0.1rem;
+    border-radius: 0.8rem; font-size: 0.7rem; font-weight: 500; text-align: center; line-height: 1.2;
+    color: var(--gedaempft); white-space: nowrap; text-decoration: none;
+  }
+  body.app nav.haupt :is(a, summary) .symbol { width: 1.5rem; height: 1.5rem; color: currentColor; }
+  body.app nav.haupt a[aria-current="page"], body.app nav.haupt summary.aktiv { background: none; color: var(--akzent); font-weight: 650; }
+  /* Spezifischer als die Glaskarten-Regel für details (die steht weiter unten) */
+  body.app nav.haupt li.mehr > details { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+  body.app nav.haupt summary { cursor: pointer; list-style: none; }
+  body.app nav.haupt summary::-webkit-details-marker { display: none; }
+  body.app nav.haupt details[open] > summary { color: var(--akzent); }
+  /* Ausklappliste über der Leiste */
+  body.app nav.haupt details > ul {
+    position: absolute; right: 0.5rem; bottom: calc(100% + 0.4rem); min-width: 13rem; padding: 0.35rem;
+    display: block; max-width: none;
+    /* fast deckend: in der weichgezeichneten Leiste wirkt ein zweiter Weichzeichner nicht */
+    background: rgba(250, 251, 253, 0.97);
+    border: 1px solid var(--glas-rand); border-radius: 1rem; box-shadow: 0 18px 40px -12px rgba(16, 24, 40, 0.35);
+  }
+  body.app nav.haupt details > ul a {
+    flex-direction: row; gap: 0.6rem; font-size: 1rem; padding: 0.6rem 0.75rem; color: var(--text); text-align: left;
+  }
+  body.app nav.haupt details > ul a .symbol { width: 1.25rem; height: 1.25rem; color: var(--akzent); }
+  body.app nav.haupt details > ul a.aktiv { background: rgba(0, 102, 204, 0.12); color: var(--akzent); font-weight: 650; }
+  /* „Lädt …“ über der Leiste */
+  body.app.laedt::after { bottom: calc(5rem + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* Glaskarten: Tabellen, Formulare, Kennzahlen, Listen */
@@ -315,7 +347,7 @@ body.app.laedt::before { background: linear-gradient(90deg, #0a84ff, #5e5ce6); b
 
 /* Bedienungshilfen: Transparenz reduzieren → volle Flächen; ohne Weichzeichner-Unterstützung ebenso fürs Menü */
 @media (prefers-reduced-transparency: reduce) {
-  body.app { --glas: #fff; --glas-blur: none; background: #eef2f8; }
+  body.app { --glas: #fff; --glas-stark: #fff; --glas-blur: none; background: #eef2f8; }
   body.app nav.haupt { background: #f6f8fc; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -363,9 +395,81 @@ body.app main:has(input[autocomplete="current-password"]) button { width: 100%; 
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.18s; }
 }
 
-/* ---- Dunkelmodus (folgt der Einstellung des Geräts; nur App – Export und Druck bleiben hell) ---------- */
-@media (prefers-color-scheme: dark) {
-  body.app {
+/* ---- Status-Symbole (statt Emoji): Farbe zusätzlich zum Wort daneben ----------------------------------- */
+.symbol.gut { color: #2e7d32; }
+.symbol.warn { color: #b26a00; }
+.symbol.schlecht { color: #c62828; }
+.symbol.neutral { color: #546e7a; }
+.symbol.frei { color: #0b5cad; }
+
+/* ---- Wochen auf dem Handy als Karten (Tabelle bleibt für PC und Druck) ---------------------------------- */
+@media screen and (max-width: 40rem) {
+  table.wochen, table.wochen tbody { display: block; }
+  table.wochen thead { display: none; }
+  table.wochen tr {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.2rem 0.5rem;
+    padding: 0.7rem 0.85rem; margin-bottom: 0.6rem; border: 1px solid var(--linie); border-radius: 0.8rem;
+  }
+  table.wochen td { border: 0; padding: 0; min-width: 0; }
+  table.wochen td.zeitraum { grid-column: 1 / 4; font-weight: 650; white-space: normal; }
+  table.wochen td.hinweise { grid-column: 4; grid-row: 1; text-align: right; }
+  table.wochen td.ort { grid-column: 1 / -1; color: var(--gedaempft); font-size: 0.9rem; overflow-wrap: anywhere; }
+  table.wochen td.zahl { text-align: left; margin-top: 0.25rem; }
+  table.wochen td.zahl::before { content: attr(data-label); display: block; font-size: 0.7rem; color: var(--gedaempft); }
+  table.wochen td:empty:not(.zahl) { display: none; }
+  body.app .tabelle:has(> table.wochen) { background: none; border: 0; box-shadow: none; padding: 0; }
+  body.app table.wochen tr { background: var(--glas); border-color: var(--glas-rand); box-shadow: var(--glas-schatten); }
+  body.app table.wochen tbody tr:hover { background: var(--glas); }
+}
+
+/* ---- Monatsdiagramm (Übersicht) ------------------------------------------------------------------------
+   Farben: geprüfte Reihenfolge Blau, Orange, Türkis, Gelb (je hell/dunkel); Text immer in Textfarbe. */
+figure.diagramm { margin: 0.5rem 0 1rem; }
+figure.diagramm svg { display: block; width: 100%; height: auto; max-height: 18rem; }
+figure.diagramm text { font-size: 11px; fill: var(--gedaempft); font-variant-numeric: tabular-nums; }
+figure.diagramm text.summe { fill: var(--text); font-weight: 600; font-size: 10.5px; }
+figure.diagramm line.raster { stroke: var(--linie); stroke-width: 1; }
+figure.diagramm line.grund { stroke: var(--gedaempft); stroke-opacity: 0.5; }
+figure.diagramm rect.teil { stroke: none; }
+figure.diagramm g.saeule:hover rect.teil { opacity: 0.85; }
+@media screen and (max-width: 40rem) {
+  /* Das Bild wird auf Handybreite etwa halbiert: Schrift im Bild entsprechend größer */
+  figure.diagramm text { font-size: 19px; }
+  figure.diagramm text.summe { font-size: 17px; }
+  figure.diagramm.viele text.summe { display: none; }  /* > 6 Monate: Summen stehen in der Tabelle */
+}
+:is(rect, i).verpflegung { fill: #257de0; background: #257de0; }
+:is(rect, i).fahrten { fill: #f47230; background: #f47230; }
+:is(rect, i).unterkunft { fill: #00b894; background: #00b894; }
+:is(rect, i).weitere { fill: #f2a600; background: #f2a600; }
+.legende { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.85rem; margin-top: 0.4rem; }
+.legende span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legende i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 3px; }
+.legende .gedaempft { flex-basis: 100%; font-size: 0.8rem; }
+body.app figure.diagramm {
+  background: var(--glas); border: 1px solid var(--glas-rand); border-radius: var(--radius);
+  box-shadow: var(--glas-schatten); padding: 0.75rem 0.9rem 0.6rem;
+}
+@media print { figure.diagramm { break-inside: avoid; } body.app figure.diagramm { box-shadow: none; background: none; } }
+
+/* ---- Umschalter Hell/Dunkel/Automatisch (System) ------------------------------------------------------ */
+fieldset.umschalter { display: flex; flex-wrap: wrap; gap: 0.4rem; border: 0; padding: 0; margin: 0.5rem 0; }
+fieldset.umschalter legend { font-weight: 600; margin-bottom: 0.4rem; padding: 0; }
+fieldset.umschalter label {
+  display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; cursor: pointer;
+  padding: 0.45rem 0.95rem; border: 1px solid var(--linie); border-radius: 999px;
+}
+fieldset.umschalter input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+fieldset.umschalter label:has(input:checked) { border-color: var(--akzent); color: var(--akzent); font-weight: 650; }
+fieldset.umschalter label:has(input:focus-visible) { outline: 3px solid rgba(0, 102, 204, 0.45); outline-offset: 2px; }
+body.app main fieldset.umschalter { background: none; border: 0; box-shadow: none; padding: 0; }
+body.app fieldset.umschalter label { background: var(--glas); border-color: var(--glas-rand); box-shadow: var(--glas-schatten); }
+body.app fieldset.umschalter label:has(input:checked) { background: rgba(0, 102, 204, 0.12); border-color: rgba(0, 102, 204, 0.45); }
+
+/* ---- Dunkelmodus (thema.js: automatisch nach Gerät oder eigene Wahl; nur App, nie Export/Druck) ------ */
+@media screen {
+  /* Nur Bildschirm: Druck bleibt hell. thema.js setzt data-thema (Gerät oder eigene Wahl). */
+  :root[data-thema="dunkel"] body.app {
     color-scheme: dark;
     --text: #f2f2f7;
     --gedaempft: #a4a9b4;
@@ -384,36 +488,48 @@ body.app main:has(input[autocomplete="current-password"]) button { width: 100%; 
       radial-gradient(60rem 46rem at 45% 105%, rgba(20, 130, 110, 0.25), transparent 62%),
       #0d0f14;
   }
-  body.app nav.haupt { background: rgba(20, 22, 28, 0.7); border-bottom-color: rgba(255, 255, 255, 0.08); }
-  body.app nav.haupt a:hover { background: rgba(255, 255, 255, 0.08); }
-  body.app nav.haupt a[aria-current="page"] { background: rgba(90, 169, 255, 0.16); }
-  body.app :is(input, select, textarea) { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16); color: var(--text); }
-  body.app :is(input, select, textarea)::placeholder { color: #7d828d; }
-  body.app :is(input, select, textarea):focus { box-shadow: 0 0 0 4px rgba(90, 169, 255, 0.25); }
-  body.app :is(button, .knopf) { background: linear-gradient(180deg, #2b8af0, #0a6ad8); }
-  body.app :is(button.leise, a.knopf.leise, a.leise-link) { background: rgba(255, 255, 255, 0.06); border-color: rgba(90, 169, 255, 0.4); color: var(--akzent); }
-  body.app button.gefahr { background: linear-gradient(180deg, #ff5a52, #d93a32); }
-  body.app [role="alert"] { background: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.35); color: #ffb3ad; }
-  body.app .tabelle tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
-  body.app tr.summe td { border-top-color: rgba(255, 255, 255, 0.3); }
-  body.app tr.geplant small { background: rgba(80, 200, 100, 0.16); color: #8fe09a; }
-  body.app ::selection { background: rgba(90, 169, 255, 0.35); }
-  body.app ul.mails > li { border-color: var(--glas-rand); }
-  body.app section.frage { border-top-color: var(--glas-rand); }
-  body.app p.antwort { color: var(--gedaempft); }
-  body.app pre.protokoll { background: rgba(0, 0, 0, 0.35); }
-  body.app .vorschau.doppelt { color: #ffcf70; }
-  body.app .storno.bald, body.app .schritte li.fehler { color: #ff8a80; }
-  body.app .schritte li { color: #8b909a; }
-  body.app .schritte li.erledigt { color: #7ed98a; }
-  body.app .schritte li.aktiv { color: var(--text); }
-  body.app .kalender .kopfzeile span, body.app .kalender .kw { color: #a4a9b4; }
-  body.app .kalender .tag.fremd { color: #5d626c; }
-  body.app .kalender .woche.fehlt .kw { background: rgba(255, 69, 58, 0.16); color: #ff8a80; }
-  body.app .balken.fehlt { background: transparent; color: #ff8a80 !important; border-color: #ff8a80; }
-  body.app .punkt.fehlt { border-color: #ff8a80; }
-  body.app .planliste li.jetzt { outline-color: var(--akzent); }
-  body.app.laedt::after { background: rgba(60, 62, 72, 0.85); }
+  :root[data-thema="dunkel"] body.app nav.haupt { background: rgba(20, 22, 28, 0.72); border-bottom-color: rgba(255, 255, 255, 0.08); }
+  :root[data-thema="dunkel"] body.app nav.haupt a:hover { background: rgba(255, 255, 255, 0.08); }
+  :root[data-thema="dunkel"] body.app nav.haupt a[aria-current="page"] { background: rgba(90, 169, 255, 0.16); }
+  :root[data-thema="dunkel"] body.app :is(input, select, textarea) { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.16); color: var(--text); }
+  :root[data-thema="dunkel"] body.app :is(input, select, textarea)::placeholder { color: #7d828d; }
+  :root[data-thema="dunkel"] body.app :is(input, select, textarea):focus { box-shadow: 0 0 0 4px rgba(90, 169, 255, 0.25); }
+  :root[data-thema="dunkel"] body.app :is(button, .knopf) { background: linear-gradient(180deg, #2b8af0, #0a6ad8); }
+  :root[data-thema="dunkel"] body.app :is(button.leise, a.knopf.leise, a.leise-link) { background: rgba(255, 255, 255, 0.06); border-color: rgba(90, 169, 255, 0.4); color: var(--akzent); }
+  :root[data-thema="dunkel"] body.app button.gefahr { background: linear-gradient(180deg, #ff5a52, #d93a32); }
+  :root[data-thema="dunkel"] body.app [role="alert"] { background: rgba(255, 69, 58, 0.14); border-color: rgba(255, 69, 58, 0.35); color: #ffb3ad; }
+  :root[data-thema="dunkel"] body.app .tabelle tbody tr:hover { background: rgba(255, 255, 255, 0.04); }
+  :root[data-thema="dunkel"] body.app tr.summe td { border-top-color: rgba(255, 255, 255, 0.3); }
+  :root[data-thema="dunkel"] body.app tr.geplant small { background: rgba(80, 200, 100, 0.16); color: #8fe09a; }
+  :root[data-thema="dunkel"] body.app ::selection { background: rgba(90, 169, 255, 0.35); }
+  :root[data-thema="dunkel"] body.app ul.mails > li { border-color: var(--glas-rand); }
+  :root[data-thema="dunkel"] body.app section.frage { border-top-color: var(--glas-rand); }
+  :root[data-thema="dunkel"] body.app p.antwort { color: var(--gedaempft); }
+  :root[data-thema="dunkel"] body.app pre.protokoll { background: rgba(0, 0, 0, 0.35); }
+  :root[data-thema="dunkel"] body.app .vorschau.doppelt { color: #ffcf70; }
+  :root[data-thema="dunkel"] body.app .storno.bald, :root[data-thema="dunkel"] body.app .schritte li.fehler { color: #ff8a80; }
+  :root[data-thema="dunkel"] body.app .schritte li { color: #8b909a; }
+  :root[data-thema="dunkel"] body.app .schritte li.erledigt { color: #7ed98a; }
+  :root[data-thema="dunkel"] body.app .schritte li.aktiv { color: var(--text); }
+  :root[data-thema="dunkel"] body.app .kalender .kopfzeile span, :root[data-thema="dunkel"] body.app .kalender .kw { color: #a4a9b4; }
+  :root[data-thema="dunkel"] body.app .kalender .tag.fremd { color: #5d626c; }
+  :root[data-thema="dunkel"] body.app .kalender .woche.fehlt .kw { background: rgba(255, 69, 58, 0.16); color: #ff8a80; }
+  :root[data-thema="dunkel"] body.app .balken.fehlt { background: transparent; color: #ff8a80 !important; border-color: #ff8a80; }
+  :root[data-thema="dunkel"] body.app .punkt.fehlt { border-color: #ff8a80; }
+  :root[data-thema="dunkel"] body.app .planliste li.jetzt { outline-color: var(--akzent); }
+  :root[data-thema="dunkel"] body.app.laedt::after { background: rgba(60, 62, 72, 0.85); }
+  :root[data-thema="dunkel"] body.app .symbol.gut { color: #7ed98a; }
+  :root[data-thema="dunkel"] body.app .symbol.warn { color: #ffc94d; }
+  :root[data-thema="dunkel"] body.app .symbol.schlecht { color: #ff8a80; }
+  :root[data-thema="dunkel"] body.app .symbol.neutral { color: #a4a9b4; }
+  :root[data-thema="dunkel"] body.app .symbol.frei { color: #5aa9ff; }
+  :root[data-thema="dunkel"] body.app :is(rect, i).verpflegung { fill: #338ced; background: #338ced; }
+  :root[data-thema="dunkel"] body.app :is(rect, i).fahrten { fill: #e76624; background: #e76624; }
+  :root[data-thema="dunkel"] body.app :is(rect, i).unterkunft { fill: #00a888; background: #00a888; }
+  :root[data-thema="dunkel"] body.app :is(rect, i).weitere { fill: #d28e05; background: #d28e05; }
+  :root[data-thema="dunkel"] body.app nav.haupt details > ul { background: rgba(36, 38, 48, 0.98); box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7); }
+  :root[data-thema="dunkel"] body.app nav.haupt details > ul a.aktiv, :root[data-thema="dunkel"] body.app fieldset.umschalter label:has(input:checked) { background: rgba(90, 169, 255, 0.16); border-color: rgba(90, 169, 255, 0.45); }
+  :root[data-thema="dunkel"] body.app nav.haupt { border-top-color: rgba(255, 255, 255, 0.08); }
 }
 @media print {
   /* Druck immer hell, auch wenn das Gerät dunkel eingestellt ist */

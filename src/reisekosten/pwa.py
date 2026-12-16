@@ -51,7 +51,8 @@ def manifest(request: Request) -> Response:
 SERVICE_WORKER = """// Reisekosten – nur statische Dateien zwischenspeichern, Seiten immer frisch vom Server.
 "use strict";
 const SPEICHER = "reisekosten-statisch-v%(version)s";
-const STATISCH = ["%(basis)s/statisch/stil.css", "%(basis)s/statisch/app.js", "%(basis)s/icon-192.png"];
+const STATISCH = ["%(basis)s/statisch/stil.css", "%(basis)s/statisch/app.js", "%(basis)s/statisch/thema.js",
+  "%(basis)s/icon-192.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(STATISCH)).then(() => self.skipWaiting()));
 });
@@ -72,7 +73,7 @@ self.addEventListener("fetch", (e) => {
 @cache
 def statisch_version() -> str:
     """Kurzer Hash über die zwischengespeicherten Dateien: ändert sich eine, lädt die App sie neu."""
-    inhalt = "".join(statische_datei(name) for name in ("stil.css", "app.js"))
+    inhalt = "".join(statische_datei(name) for name in ("stil.css", "app.js", "thema.js"))
     return hashlib.sha256(inhalt.encode("utf-8")).hexdigest()[:12]
 
 

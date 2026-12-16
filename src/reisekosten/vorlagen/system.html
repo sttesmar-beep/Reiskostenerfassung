@@ -178,4 +178,14 @@
 </details>
 {% endif %}
 </section>
+<section id="darstellung">
+<h2>Darstellung</h2>
+<fieldset class="umschalter">
+  <legend>Hell oder dunkel <small>(gilt für dieses Gerät)</small></legend>
+  {%- for wert, text, bild in [("auto", "Automatisch", "regler"), ("hell", "Hell", "sonne"), ("dunkel", "Dunkel", "mond")] %}
+  <label><input type="radio" name="thema" value="{{ wert }}"{% if wert == "auto" %} checked{% endif %}>{{ symbol(bild) }}<span>{{ text }}</span></label>
+  {%- endfor %}
+</fieldset>
+<p class="gedaempft"><small>„Automatisch“ folgt der Einstellung des Geräts. Druck und PDF sind immer hell.</small></p>
+</section>
 {% endblock %}

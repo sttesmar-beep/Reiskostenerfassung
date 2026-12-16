@@ -69,6 +69,14 @@ _PFADE: dict[str, str] = {
         '<path d="M12 17h.01"/>'
     ),
     "schloss": '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+    "kreuz": '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+    "sonne": (
+        '<circle cx="12" cy="12" r="4"/>'
+        '<path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4"/>'
+        '<path d="M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
+    ),
+    "mehr": ('<circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.6"/>'),
+    "mond": '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 }
 
 NAMEN = frozenset(_PFADE)

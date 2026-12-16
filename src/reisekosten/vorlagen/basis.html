@@ -3,7 +3,7 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{{ titel }} – Reisekosten</title>
   {%- if export %}
   <style>{{ stil | safe }}</style>
@@ -15,6 +15,8 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#eef2f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#101218" media="(prefers-color-scheme: dark)">
+  {#- Vor dem Zeichnen: gewählte Darstellung (hell/dunkel/automatisch) setzen, damit nichts aufblitzt #}
+  <script src="{{ basis }}/statisch/thema.js"></script>
   <script src="{{ basis }}/statisch/app.js" defer></script>
   {%- endif %}
 </head>
@@ -23,11 +25,35 @@
   <nav class="haupt" aria-label="Hauptmenü">
     {#- Bestehende Woche gehört zur Übersicht, nicht zu „Neue Woche“ #}
     {%- set woche_offen = aktiv == "aufenthalt.html" and aufenthalt is defined and aufenthalt %}
+    {#- Drive und Gmail sind Quellen des Eingangs und dort verlinkt. Auf dem Handy stehen die ersten vier
+        (haupt) in der Leiste unten, der Rest unter „Mehr“. #}
+    {%- set punkte = [
+      ("/", ["start.html"], "Übersicht", "haus", true),
+      ("/eingang", ["eingang.html", "drive.html", "gmail.html"], "Eingang", "ablage", true),
+      ("/aufenthalte/neu", ["aufenthalt.html"], "Neue Woche", "plus", true),
+      ("/planung", ["planung.html"], "Planung", "kalender", true),
+      ("/kosten", ["kosten.html"], "Kosten", "euro", false),
+      ("/bahncard", ["bahncard.html"], "BahnCard", "zug", false),
+      ("/grunddaten", ["grunddaten.html"], "Grunddaten", "regler", false),
+      ("/system", ["system.html"], "System", "zahnrad", false),
+    ] %}
+    {%- macro ist_aktiv(ziel, vorlagen) -%}
+      {{- "ja" if (aktiv in vorlagen and not (woche_offen and ziel == "/aufenthalte/neu")) or (woche_offen and ziel == "/") else "" -}}
+    {%- endmacro %}
     <ul>
-      {#- Drive und Gmail sind Quellen des Eingangs und dort verlinkt #}
-      {%- for ziel, vorlagen, text, bild in [("/", ["start.html"], "Übersicht", "haus"), ("/eingang", ["eingang.html", "drive.html", "gmail.html"], "Eingang", "ablage"), ("/planung", ["planung.html"], "Planung", "kalender"), ("/aufenthalte/neu", ["aufenthalt.html"], "Neue Woche", "plus"), ("/kosten", ["kosten.html"], "Kosten", "euro"), ("/bahncard", ["bahncard.html"], "BahnCard", "zug"), ("/grunddaten", ["grunddaten.html"], "Grunddaten", "regler"), ("/system", ["system.html"], "System", "zahnrad")] %}
-      <li><a href="{{ basis }}{{ ziel }}"{% if (aktiv in vorlagen and not (woche_offen and ziel == "/aufenthalte/neu")) or (woche_offen and ziel == "/") %} aria-current="page"{% endif %}>{{ symbol(bild) }}<span>{{ text }}</span></a></li>
+      {%- for ziel, vorlagen, text, bild, haupt in punkte %}
+      <li{% if not haupt %} class="nur-breit"{% endif %}><a href="{{ basis }}{{ ziel }}"{% if ist_aktiv(ziel, vorlagen) %} aria-current="page"{% endif %}>{{ symbol(bild) }}<span>{{ text }}</span></a></li>
       {%- endfor %}
+      <li class="mehr">
+        <details>
+          <summary{% for ziel, vorlagen, text, bild, haupt in punkte if not haupt and ist_aktiv(ziel, vorlagen) %} class="aktiv"{% endfor %}>{{ symbol("mehr") }}<span>Mehr</span></summary>
+          <ul>
+            {%- for ziel, vorlagen, text, bild, haupt in punkte if not haupt %}
+            <li><a href="{{ basis }}{{ ziel }}"{% if ist_aktiv(ziel, vorlagen) %} class="aktiv"{% endif %}>{{ symbol(bild) }}<span>{{ text }}</span></a></li>
+            {%- endfor %}
+          </ul>
+        </details>
+      </li>
     </ul>
   </nav>
   {%- endif %}

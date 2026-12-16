@@ -51,6 +51,7 @@ from reisekosten.berechnung import (
     werte_jahr_aus,
     wochenkosten,
 )
+from reisekosten.diagramm import monatsdiagramm
 from reisekosten.eingaben import Ungueltig
 from reisekosten.seiten import rendere
 from reisekosten.speicher import (
@@ -175,6 +176,7 @@ def uebersicht(request: Request, db: Db, benutzer: Angemeldet, jahr: int | None 
         hinweise=ergebnis.hinweise,
         belegzahl=belegzahl,
         auswertung=auswertung,
+        diagramm=None if isinstance(auswertung, str) else monatsdiagramm(auswertung.monate),
         offen=_offen(db, alle, heute)["anzahl"],
         weitere_hinweise=[h for h in weitere if not h.startswith("Grunddaten")],
         stornofristen=pruefungen.stornofristen(alle, heute),

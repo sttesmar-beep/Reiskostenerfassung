@@ -544,7 +544,7 @@ def test_als_rechnung_uebernehmen(c: TestClient, tmp_path: Path) -> None:
     assert name == "Rechnung.pdf" and datei.startswith("belege/2026/")  # Jahr der Anreise aus dem PDF
     # noch einmal: kein zweiter Entwurf
     assert c.post("/gmail/0000aaaa1111bbbb:1.0/rechnung").headers["location"] == "/reisekosten/gmail"
-    assert "✓ Rechnung.pdf übernommen" in c.get("/gmail").text
+    assert "</svg> Rechnung.pdf übernommen" in c.get("/gmail").text
     # kein Beleg (kein PDF/Bild): abgelehnt, nichts gemerkt
     kaputt = c.post("/gmail/0000cccc2222dddd:1/rechnung")
     assert kaputt.status_code == 400 and "Nicht übernommen" in kaputt.text
@@ -591,8 +591,8 @@ def test_als_buchung_uebernehmen_bis_in_die_planung(c: TestClient, tmp_path: Pat
         db.close()
     planung = c.get("/planung?ab=2027-03&monate=3&ansicht=liste").text
     assert "Hotel Beispielhof" in planung and "130,26" in planung
-    assert "✅ gebucht" in planung and "(vorläufig)" in planung
-    assert "✓ als Buchung übernommen" in c.get("/gmail").text
+    assert re.search(r'symbol gut"[^>]*>.*?</svg> gebucht', planung) and "(vorläufig)" in planung
+    assert "</svg> als Buchung übernommen" in c.get("/gmail").text
 
 
 def test_ausblenden_und_wieder(c: TestClient, tmp_path: Path) -> None:
@@ -766,7 +766,9 @@ def test_zurueck_zu_gmail_und_verwerfen_setzt_zurueck(c: TestClient, tmp_path: P
     assert not (tmp_path / "daten" / str(datei)).exists()
     assert _abfrage("SELECT * FROM gmail_anhang", tmp_path) == []  # Mail wieder frei
     seite = c.get("/gmail").text
-    assert "✓ als Buchung übernommen" not in seite and seite.count(">Als Buchung übernehmen</button>") == 4
+    assert (
+        "</svg> als Buchung übernommen" not in seite and seite.count(">Als Buchung übernehmen</button>") == 4
+    )
     # ohne Ansicht: zurück zur ungefilterten Gmail-Seite; Entwurf ohne Gmail-Herkunft wie bisher zur Übersicht
     nr = _entwurf_nr(c.post("/gmail/0000eeee3333ffff/buchung"))
     assert "Zurück zu Gmail" in c.get(f"/entwuerfe/{nr}").text
@@ -777,7 +779,7 @@ def test_zuruecksetzen_offener_entwurf(c: TestClient, tmp_path: Path) -> None:
     _verbunden(c, tmp_path)
     nr = _entwurf_nr(c.post("/gmail/0000aaaa1111bbbb:1.0/rechnung"))
     eintrag = _block(c.get("/gmail").text, "Ihre Buchung")
-    assert "✓ Rechnung.pdf übernommen" in eintrag and f'href="/reisekosten/entwuerfe/{nr}"' in eintrag
+    assert "</svg> Rechnung.pdf übernommen" in eintrag and f'href="/reisekosten/entwuerfe/{nr}"' in eintrag
     antwort = c.post("/gmail/0000aaaa1111bbbb:1.0/zuruecksetzen", data={"ansicht": "art=rechnung"})
     assert antwort.headers["location"] == "/reisekosten/gmail?art=rechnung"
     assert c.get(f"/entwuerfe/{nr}").status_code == 404
@@ -799,7 +801,9 @@ def test_zuruecksetzen_nach_angelegter_woche_laesst_woche_stehen(c: TestClient, 
     ((woche, beleg),) = _abfrage("SELECT aufenthalt_id, id FROM beleg", tmp_path)
     assert _abfrage("SELECT entwurf_id, beleg_id FROM gmail_anhang", tmp_path) == [(None, beleg)]
     eintrag = _block(c.get("/gmail").text, "Danke! Ihre Buchung ist bestätigt")
-    assert "✓ als Buchung übernommen" in eintrag and f'href="/reisekosten/aufenthalte/{woche}"' in eintrag
+    assert (
+        "</svg> als Buchung übernommen" in eintrag and f'href="/reisekosten/aufenthalte/{woche}"' in eintrag
+    )
     assert "bleibt in der Woche" in eintrag
     assert (
         "Di 09.03.–Do 11.03.2027" in eintrag and "schon erfasst" not in eintrag

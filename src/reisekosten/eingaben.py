@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 MAX_BETRAG = Decimal("100000.00")
 MAX_TEXT = 500
@@ -96,6 +96,11 @@ def euro(wert: Decimal | None) -> str:
         return ""
     text_ = f"{wert:,.2f}"  # 1,234.56
     return text_.replace(",", " ").replace(".", ",").replace(" ", ".") + " €"
+
+
+def euro_ganz(wert: Decimal) -> str:
+    """Kurzform für Beschriftungen (Diagramm): ganze Euro mit Tausenderpunkt, ohne Zeichen (1.488)."""
+    return f"{wert.quantize(Decimal(1), rounding=ROUND_HALF_UP):,.0f}".replace(",", ".")  # kaufmännisch
 
 
 def prozent_de(wert: Decimal) -> str:

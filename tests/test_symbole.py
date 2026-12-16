@@ -20,8 +20,10 @@ def _verwendete_namen() -> set[str]:
         text = datei.read_text("utf-8")
         namen |= set(re.findall(r'symbol\("([a-z]+)"', text))
         namen |= set(re.findall(r'else "([a-z]+)"\)', text))  # symbol("a" if x else "b")
-        if datei.name == "basis.html":  # Menü: (ziel, vorlagen, text, symbol)
-            namen |= set(re.findall(r', "([a-z]+)"\)', text))
+        if datei.name == "basis.html":  # Menü: (ziel, vorlagen, text, symbol, haupt)
+            namen |= set(re.findall(r', "([a-z]+)", (?:true|false)\)', text))
+        if datei.name == "system.html":  # Darstellung: (wert, text, symbol)
+            namen |= set(re.findall(r'\("[a-z]+", "\w+", "([a-z]+)"\)', text))
     return namen
 
 
@@ -59,3 +61,23 @@ def test_glas_nur_in_der_app() -> None:
     # Jede Regel mit Weichzeichner gehört zur App (nicht zum Export)
     for regel in re.findall(r"([^{}]*)\{[^{}]*backdrop-filter", css):
         assert "body.app" in regel or "@media" in regel or "@supports" in regel, regel
+
+
+EMOJI = re.compile("[\u2600-\u27bf\U0001f300-\U0001faff]")
+
+
+def test_keine_emoji_in_vorlagen() -> None:
+    """Projektregel: Status zeigen eigene Symbole (einheitlich, hell/dunkel, ohne Emoji-Schrift)."""
+    funde = {
+        datei.name: EMOJI.findall(datei.read_text("utf-8"))
+        for datei in VORLAGEN.glob("*.html")
+        if EMOJI.search(datei.read_text("utf-8"))
+    }
+    assert funde == {}
+
+
+def test_status_symbole_haben_farbe_in_hell_und_dunkel() -> None:
+    css = files("reisekosten").joinpath("statisch", "stil.css").read_text("utf-8")
+    for klasse in ("gut", "warn", "schlecht", "neutral", "frei"):
+        assert f".symbol.{klasse} {{ color:" in css, klasse
+        assert f':root[data-thema="dunkel"] body.app .symbol.{klasse} {{ color:' in css, klasse

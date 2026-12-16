@@ -30,6 +30,7 @@ _umgebung = Environment(
 )
 _umgebung.filters.update(
     euro=eingaben.euro,
+    euro_ganz=eingaben.euro_ganz,
     prozent=eingaben.prozent_de,
     datum=eingaben.datum_de,
     datum_kurz=eingaben.datum_kurz,

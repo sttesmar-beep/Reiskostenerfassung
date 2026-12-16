@@ -18,20 +18,20 @@
       <td class="zahl">{{ j.fahrtkosten_pauschal | euro }}</td>
       <td class="zahl">{{ j.fahrtkosten_angesetzt | euro }}</td>{% endif %}
       <td class="zahl">{{ v.vergleichspreise | euro }}<br><small>{{ v.fahrten_mit_preis }} Wochen mit, {{ v.fahrten_ohne_preis }} ohne Preis</small></td>
-      <td>{% if v.kartenpreis %}{% if v.amortisiert %}✅ erreicht ({{ v.anteil_prozent | prozent }}){% else %}⚠️ {{ v.anteil_prozent | prozent }} – mit Steuerberater klären{% endif %}{% else %}–{% endif %}</td>
+      <td>{% if v.kartenpreis %}{% if v.amortisiert %}{{ symbol("haken", "gut") }} erreicht ({{ v.anteil_prozent | prozent }}){% else %}{{ symbol("warnung", "warn") }} {{ v.anteil_prozent | prozent }} – mit Steuerberater klären{% endif %}{% else %}–{% endif %}</td>
     </tr>
   {%- endfor %}
   </tbody>
 </table>
 </div>
 <p class="gedaempft">Gewählte Variante: <strong>{{ "BahnCard-Preis, wenn höher" if variante == "bahncard" else "Pauschalen" }}</strong>.
-  Für die vom Arbeitgeber gestellte und voll versteuerte Karte ist die Behandlung als eigener Aufwand noch zu bestätigen (BC-01 ⚠️).</p>
+  Für die vom Arbeitgeber gestellte und voll versteuerte Karte ist die Behandlung als eigener Aufwand noch zu bestätigen (BC-01, offen).</p>
 
 {% if karten %}
 <h2>Amortisation über die Gültigkeit</h2>
 <p class="gedaempft">Zum Vergleich: Vergleichspreise aller Wochen mit Rückfahrt in der Gültigkeit der Karte – auch über den
   Jahreswechsel. Angesetzt wird die Karte weiterhin im Jahr der Zahlung; welcher Zeitraum für die Amortisation zählt,
-  ist mit dem Steuerberater zu klären (BC-04 ⚠️).</p>
+  ist mit dem Steuerberater zu klären (BC-04, offen).</p>
 <div class="tabelle">
 <table>
   <thead><tr><th>Karte</th><th>Gültig</th><th class="zahl">Kartenpreis</th><th class="zahl">Vergleichspreise</th><th>Amortisation</th></tr></thead>
@@ -43,7 +43,7 @@
       <td>{{ a.von | datum }} – {{ a.bis | datum }}</td>
       <td class="zahl">{{ a.kartenpreis | euro }}</td>
       <td class="zahl">{{ a.vergleichspreise | euro }}<br><small>{{ a.fahrten_mit_preis }} Wochen mit, {{ a.fahrten_ohne_preis }} ohne Preis</small></td>
-      <td>{% if a.amortisiert %}✅ erreicht ({{ a.anteil_prozent | prozent }}){% else %}⚠️ {{ a.anteil_prozent | prozent }}{% endif %}</td>
+      <td>{% if a.amortisiert %}{{ symbol("haken", "gut") }} erreicht ({{ a.anteil_prozent | prozent }}){% else %}{{ symbol("warnung", "warn") }} {{ a.anteil_prozent | prozent }}{% endif %}</td>
       {%- else %}
       <td colspan="4">Gültigkeit nicht erfasst – unten bei der Karte „gültig ab“ eintragen.</td>
       {%- endif %}

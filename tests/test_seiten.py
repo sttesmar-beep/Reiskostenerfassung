@@ -7,6 +7,7 @@ import re
 import zipfile
 from dataclasses import replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -333,7 +334,7 @@ def test_bahncard_variante(c: TestClient) -> None:
     assert c.post("/bahncard", data=karte).status_code == 303
     seite = c.get("/bahncard").text
     assert "4.899,00 €" in seite
-    assert "⚠️ 5,1 %" in seite  # 250 von 4.899 € (BC-03), deutsches Komma
+    assert re.search(r'symbol warn"[^>]*>.*?</svg> 5,1 %', seite)  # 250 von 4.899 € (BC-03), deutsches Komma
     assert "5.1 %" not in seite
     pauschal = c.get("/jahr/2026").text
     assert "BahnCard statt Pauschalen" not in pauschal
@@ -676,30 +677,109 @@ def test_wochentabelle_kurzes_datum(c: TestClient) -> None:
     )
 
 
-def test_dunkelmodus_nur_in_der_app() -> None:
+def _dunkel_block() -> str:
     from importlib.resources import files
 
     css = files("reisekosten").joinpath("statisch", "stil.css").read_text("utf-8")
-    start = css.index("@media (prefers-color-scheme: dark)")
-    block = css[start : css.index("\n}\n", start)]
-    selektoren = re.findall(r"\n  ([^{}@/]+?)\s*\{", block)
-    assert len(selektoren) >= 10
-    assert all(s.startswith("body.app") for s in selektoren), [
-        s for s in selektoren if not s.startswith("body.app")
-    ]
+    start = css.index("@media screen {\n  /* Nur Bildschirm")
+    return css[start : css.index("\n}\n", start)]
+
+
+def test_dunkelmodus_nur_in_der_app() -> None:
+    """Alle Dunkel-Regeln hängen an :root[data-thema="dunkel"] und body.app (nie Export)."""
+    selektoren = re.findall(r"\n  ([^{}@/]+?)\s*\{", _dunkel_block())
+    assert len(selektoren) >= 30
+    teile = [t.strip() for s in selektoren for t in re.split(r",(?![^()]*\))", s)]  # Kommas in :is() bleiben
+    assert not any(":root" in t[1:] for t in teile), "Präfix doppelt oder innerhalb von :is()"
+    falsch = [t for t in teile if not t.startswith(':root[data-thema="dunkel"] body.app')]
+    assert falsch == []
     from reisekosten.seiten import rendere
 
     seite = rendere("fehler.html", titel="x", meldung="x", basis="/r", aktiv="fehler.html")
-    assert '<meta name="color-scheme" content="light dark">' in seite
+    assert '<meta name="color-scheme" content="light dark">' in seite  # ohne Skript: Gerät entscheidet
     assert 'media="(prefers-color-scheme: dark)"' in seite  # eigene Statusleistenfarbe
+    kopf = seite[: seite.index("</head>")]
+    assert '<script src="/r/statisch/thema.js"></script>' in kopf  # nicht „defer“: vor dem Zeichnen
+    assert kopf.index("thema.js") < kopf.index("app.js")
+    export = rendere("fehler.html", titel="x", meldung="x", basis="/r", export=True, stil="")
+    assert "thema.js" not in export and 'class="app"' not in export
 
 
 def test_druck_immer_hell() -> None:
-    """Der letzte Druck-Block steht nach dem Dunkelmodus und setzt Hintergrund und Schrift hell."""
+    """Dunkel gilt nur am Bildschirm (@media screen); der letzte Druck-Block setzt zusätzlich hell."""
     from importlib.resources import files
 
     css = files("reisekosten").joinpath("statisch", "stil.css").read_text("utf-8")
+    assert "prefers-color-scheme: dark" not in css  # Gerät auswerten macht thema.js, nicht das Stylesheet
+    assert css.count('[data-thema="dunkel"]') == _dunkel_block().count('[data-thema="dunkel"]')
     letzter_druck = css.rindex("@media print")
-    assert letzter_druck > css.index("@media (prefers-color-scheme: dark)")
     block = css[letzter_druck:]
     assert "background: #fff" in block and "color-scheme: light" in block
+
+
+def test_handy_menue_vier_hauptpunkte_und_mehr(c: TestClient) -> None:
+    seite = c.get("/bahncard").text
+    nav = seite[seite.index('<nav class="haupt"') : seite.index("</nav>")]
+    breit = re.findall(r'<li class="nur-breit"><a [^>]*>.*?<span>([^<]+)</span>', nav, re.S)
+    assert breit == ["Kosten", "BahnCard", "Grunddaten", "System"]
+    mehr = nav[nav.index('<li class="mehr">') :]
+    assert re.findall(r"<span>([^<]+)</span></a>", mehr) == breit  # dieselben Punkte unter „Mehr“
+    assert '<summary class="aktiv">' in mehr  # BahnCard liegt unter „Mehr“
+    assert mehr.count('class="aktiv"') == 2 and "aria-current" not in mehr  # nur einmal aria-current
+    start = c.get("/").text
+    assert "<summary>" in start and '<summary class="aktiv">' not in start
+    assert "viewport-fit=cover" in start  # Leiste unten respektiert den Home-Balken
+
+
+def test_wochen_als_karten_mit_beschriftung(c: TestClient) -> None:
+    _grunddaten(c)
+    _woche(c)
+    seite = c.get("/?jahr=2026").text
+    tabelle = seite[seite.index('<table class="wochen">') :]
+    tabelle = tabelle[: tabelle.index("</table>")]
+    kopf = re.findall(r"<th[^>]*>([^<]+)</th>", tabelle)
+    zeile = tabelle[tabelle.index("<tbody>") :]
+    zeile = zeile[: zeile.index("</tr>")]
+    assert zeile.count("<td") == len(kopf) == 7
+    beschriftungen = re.findall(r'<td class="zahl" data-label="([^"]+)"', zeile)
+    assert beschriftungen == kopf[2:6]  # Karten zeigen dieselben Spaltennamen
+    assert (
+        '<td class="zeitraum">' in zeile and '<td class="ort">' in zeile and '<td class="hinweise">' in zeile
+    )
+
+
+def test_monatsdiagramm_auf_der_uebersicht(c: TestClient) -> None:
+    assert "<figure" not in c.get("/?jahr=2026").text  # ohne Wochen kein Diagramm
+    _grunddaten(c)
+    _woche(c)
+    seite = c.get("/?jahr=2026").text
+    figur = seite[seite.index('<figure class="diagramm">') : seite.index("</figure>")]
+    assert 'role="img"' in figur and "<title id=" in figur
+    assert re.search(
+        r'<rect class="teil verpflegung"[^>]*><title>September: Verpflegung [\d.,]+ €</title>', figur
+    )
+    assert "style=" not in figur  # CSP: keine Inline-Stile
+    assert "Sep</text>" in figur
+    # Summe über der Säule = Summenspalte der Monatstabelle (eine Rechenstelle)
+    summe = re.search(r'<text class="summe"[^>]*>([^<]+)</text>', figur)
+    assert summe
+    monate = seite[seite.index("<h2>Monate</h2>") :]
+    tabelle = re.search(r'<td>September</td>.*?<td class="zahl">([\d.,]+) €</td></tr>', monate)
+    assert tabelle
+    from reisekosten.eingaben import euro_ganz
+
+    assert summe.group(1) == euro_ganz(Decimal(tabelle.group(1).replace(".", "").replace(",", ".")))
+
+
+def test_darstellung_umschalter(c: TestClient) -> None:
+    from importlib.resources import files
+
+    seite = c.get("/system").text
+    werte = re.findall(r'<input type="radio" name="thema" value="([a-z]+)"', seite)
+    assert werte == ["auto", "hell", "dunkel"]
+    js = files("reisekosten").joinpath("statisch", "thema.js").read_text("utf-8")
+    assert 'const WAHLEN = ["auto", "hell", "dunkel"];' in js
+    assert "wurzel.dataset.thema" in js and "innerHTML" not in js and "eval(" not in js
+    assert c.get("/statisch/thema.js").status_code == 200
+    sw = c.get("/sw.js").text
+    assert "/reisekosten/statisch/thema.js" in sw  # offline verfügbar

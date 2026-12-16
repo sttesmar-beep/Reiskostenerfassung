@@ -90,7 +90,7 @@
 <p class="gedaempft">Noch keine Aufenthalte erfasst.</p>
 {% else %}
 <div class="tabelle">
-<table>
+<table class="wochen">
   <thead><tr><th>Zeitraum</th><th>Unterkunft</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Belege</th><th>Hinweise</th></tr></thead>
   <tbody>
   {%- for a in aufenthalte | reverse %}
@@ -98,12 +98,12 @@
     <tr{% if a.stand == "gebucht" %} class="geplant"{% endif %}>
       <td class="zeitraum"><a href="{{ basis }}/aufenthalte/{{ a.id }}">{{ a.anreise | wochentag }} {{ a.anreise | datum_kurz }} – {{ a.abreise | wochentag }} {{ a.abreise | datum_kurz }}</a>
         {%- if a.stand == "gebucht" %}<br><small>gebucht · vorläufig</small>{% endif %}</td>
-      <td>{{ a.unterkunft_name }}</td>
-      <td class="zahl">{{ z.get("verpflegung") | euro }}</td>
-      <td class="zahl">{{ z.get("fahrten") | euro }}</td>
-      <td class="zahl">{{ z.get("unterkunft") | euro }}</td>
-      <td class="zahl">{{ belegzahl.get(a.id, 0) }}</td>
-      <td>{% if hinweise.get(a.id) %}⚠️ {{ hinweise[a.id] | length }}{% endif %}</td>
+      <td class="ort">{{ a.unterkunft_name }}</td>
+      <td class="zahl" data-label="Verpflegung">{{ z.get("verpflegung") | euro }}</td>
+      <td class="zahl" data-label="Fahrten">{{ z.get("fahrten") | euro }}</td>
+      <td class="zahl" data-label="Unterkunft">{{ z.get("unterkunft") | euro }}</td>
+      <td class="zahl" data-label="Belege">{{ belegzahl.get(a.id, 0) }}</td>
+      <td class="hinweise">{% if hinweise.get(a.id) %}{{ symbol("warnung", "warn") }} {{ hinweise[a.id] | length }}{% endif %}</td>
     </tr>
   {%- endfor %}
   </tbody>
@@ -113,6 +113,33 @@
 
 {% if auswertung is not string and auswertung.monate %}
 <h2>Monate</h2>
+{% if diagramm %}
+{%- set d = diagramm %}
+<figure class="diagramm{% if d.saeulen | length > 6 %} viele{% endif %}">
+  <svg viewBox="0 0 {{ d.breite }} {{ d.hoehe }}" role="img" aria-labelledby="diagramm-titel">
+    <title id="diagramm-titel">Werbungskosten je Monat {{ jahr }}, aufgeteilt nach Art (Zahlen in der Tabelle darunter)</title>
+    {%- for l in d.linien %}
+    <line class="raster{% if loop.first %} grund{% endif %}" x1="{{ d.links }}" x2="{{ d.rechts }}" y1="{{ l.y }}" y2="{{ l.y }}"/>
+    <text class="achse" x="{{ d.links - 6 }}" y="{{ l.y + 4 }}" text-anchor="end">{{ l.wert | euro | replace(",00", "") }}</text>
+    {%- endfor %}
+    {%- for s in d.saeulen %}
+    <g class="saeule">
+      {%- for t in s.teile %}
+      <rect class="teil {{ t.art }}" x="{{ s.x }}" y="{{ t.y }}" width="{{ s.breite }}" height="{{ t.hoehe }}" rx="2"><title>{{ s.monat | monat }}: {{ t.text }} {{ t.betrag | euro }}</title></rect>
+      {%- endfor %}
+      <text class="summe" x="{{ s.mitte }}" y="{{ s.oben - 6 }}" text-anchor="middle">{{ s.summe | euro_ganz }}</text>
+      <text class="achse" x="{{ s.mitte }}" y="{{ d.grundlinie + 17 }}" text-anchor="middle">{{ (s.monat | monat)[:3] }}</text>
+    </g>
+    {%- endfor %}
+  </svg>
+  <figcaption class="legende">
+    {%- for art, text in [("verpflegung", "Verpflegung"), ("fahrten", "Fahrten"), ("unterkunft", "Unterkunft"), ("weitere", "Sonstiges")] %}
+    <span><i class="punkt-d {{ art }}"></i>{{ text }}</span>
+    {%- endfor %}
+    <span class="gedaempft">Zahl über der Säule: Summe in €{% if d.mit_erstattung %} (nach Abzug der Erstattung; die Säule zeigt die Kosten davor){% endif %}</span>
+  </figcaption>
+</figure>
+{% endif %}
 <div class="tabelle">
 <table>
   <thead><tr><th>Monat</th><th class="zahl">Verpflegung</th><th class="zahl">Fahrten</th><th class="zahl">Unterkunft</th><th class="zahl">Sonstiges</th><th class="zahl">Erstattung</th><th class="zahl">Summe</th></tr></thead>
